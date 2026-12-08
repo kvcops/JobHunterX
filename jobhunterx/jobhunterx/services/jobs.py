@@ -56,6 +56,7 @@ def _summary(p: JobPosting, m: Optional[MatchAssessment], row: dict, current_has
     return {
         "id": p.id,
         "run_id": row.get("run_id"),
+        "first_seen_at": row.get("created_at"),       # when this job first entered your list (marks "new in this search")
         "title": p.title,
         "company": p.company,
         "location": p.location_raw or ", ".join(p.locations),
@@ -122,7 +123,8 @@ async def list_jobs(view: str, current_hash: Optional[str], *, run_id: str = "",
     # Filters shared by the list and the tab counts, so a tab's number always matches what it shows.
     filters, params = [], []
     if run_id:
-        filters.append("run_id = ?")
+        # membership, not the latest run_id: a job an older search found stays in that search's list
+        filters.append("id IN (SELECT job_id FROM job_runs WHERE run_id = ?)")
         params.append(run_id)
     if q:
         filters.append("(role LIKE ? OR company LIKE ? OR location LIKE ?)")

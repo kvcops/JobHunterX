@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS company_monitors (
     status TEXT NOT NULL, data_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_company_monitors_person ON company_monitors(person_id);
+-- Every search run a job was found in. jobs.run_id only keeps the LATEST run, so a job found again by a new search
+-- used to vanish from the older run's list; this keeps the full membership (v6).
+CREATE TABLE IF NOT EXISTS job_runs (
+    job_id TEXT NOT NULL, run_id TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (job_id, run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_job_runs_run ON job_runs(run_id);
 CREATE TABLE IF NOT EXISTS referral_contacts (
     id TEXT PRIMARY KEY, person_id TEXT, name TEXT NOT NULL, company TEXT NOT NULL DEFAULT '',
     company_key TEXT NOT NULL DEFAULT '', relation TEXT NOT NULL DEFAULT 'other', linkedin_url TEXT NOT NULL DEFAULT '',
@@ -95,7 +101,7 @@ CREATE TABLE IF NOT EXISTS interview_attempts (
 CREATE INDEX IF NOT EXISTS idx_interview_attempts_job ON interview_attempts(person_id, job_id);
 """
 
-SCHEMA_VERSION = 5          # v5: referral contacts/asks (services/referrals.py), coach plans, interview packs/attempts
+SCHEMA_VERSION = 6          # v5: referral contacts/asks, coach plans, interview packs/attempts; v6: job_runs membership
 # Tables whose rows belong to one person (a "profile" in the UI). Every query on them is scoped.
 _PERSON_TABLES = ("profiles", "jobs", "documents", "search_runs")
 
@@ -147,6 +153,11 @@ async def migrate() -> None:
                 await db.execute("INSERT INTO people (id, name, created_at, last_used_at) VALUES (?, ?, ?, ?)", (pid, name, _now(), _now()))
             for table in _PERSON_TABLES:
                 await db.execute(f"UPDATE {table} SET person_id = ? WHERE person_id IS NULL", (pid,))
+        # v6: run membership. Backfill from the one run each job remembers, and drop links to deleted jobs.
+        await db.execute("INSERT OR IGNORE INTO job_runs (job_id, run_id, seen_at) "
+                         "SELECT id, run_id, COALESCE(updated_at, created_at, ?) FROM jobs WHERE run_id IS NOT NULL AND run_id != ''",
+                         (_now(),))
+        await db.execute("DELETE FROM job_runs WHERE job_id NOT IN (SELECT id FROM jobs)")
         await db.execute("INSERT INTO schema_meta (key, value) VALUES ('version', ?) "
                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(SCHEMA_VERSION),))
         await db.commit()
@@ -418,14 +429,22 @@ async def save_job(job: JobPosting, match: Optional[MatchAssessment], run_id: Op
                     sets = ", ".join(f"{k} = ?" for k in vals)
                     await db.execute(f"UPDATE jobs SET {sets}, run_id = ?, updated_at = ? WHERE id = ?",
                                      (*vals.values(), run_id, _now(), job.id))
+                    await _link_run(db, job.id, run_id)
                     await db.commit()
                     return job.id
             vals.update({"id": job.id, "apply_url_hash": legacy_hash, "status": "discovered", "run_id": run_id, "person_id": pid,
                          "tracking_status": "new", "created_at": _now(), "updated_at": _now()})
             cols = ", ".join(vals)
             await db.execute(f"INSERT INTO jobs ({cols}) VALUES ({', '.join('?' for _ in vals)})", tuple(vals.values()))
+        await _link_run(db, job.id, run_id)
         await db.commit()
     return job.id
+
+
+async def _link_run(db, job_id: str, run_id: Optional[str]) -> None:
+    """Remember that this run found this job (kept even when a later run finds it again)."""
+    if run_id:
+        await db.execute("INSERT OR IGNORE INTO job_runs (job_id, run_id, seen_at) VALUES (?, ?, ?)", (job_id, run_id, _now()))
 
 
 async def update_match(job_id: str, match: MatchAssessment) -> None:
