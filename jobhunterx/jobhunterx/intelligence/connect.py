@@ -72,13 +72,20 @@ class _Draft(BaseModel):
     message: str = Field("", description="email / DM body, 70-130 words, plain text, signed with the candidate's first name")
 
 
-_SYS = """You write short, warm, specific outreach for a job seeker asking a person at a company for a referral
-or a quick word with the hiring team. Rules:
-- Use ONLY the facts given. Never invent achievements, numbers, companies, tools, dates or titles.
-- Mention at most 3 of the matched skills, and the one real role or project given, in plain words.
-- No flattery, no "I hope this finds you well", no emojis, no placeholders like [Name] — start with "Hi," or "Hi there,".
-- note: one or two sentences, at most 280 characters. message: 70-130 words, ends with a thank-you and the first name.
-- Polite and direct: ask for a referral or for who the right person to speak to is."""
+_SYS = """You write short outreach from an early-career job seeker to a person at a company, asking for a referral or for the
+right person to talk to about one job. The reader is busy: be specific, brief and easy to say yes to.
+FACTS: use ONLY the facts in the JSON given. Never invent achievements, numbers, companies, tools, dates, titles or
+links. Copy names, skills and numbers exactly as written. Never mention a skill that is not in matched_skills.
+STYLE:
+- Open with "Hi," or "Hi there," (no [Name] placeholders). Plain text, no emojis, no flattery, no "I hope this finds
+  you well", no clichés (passionate, hardworking, go-getter, synergy, rockstar, dream job).
+- Say who you are in one line (the candidate role), name the job, mention at most 3 matched skills and the one real role
+  or project given, then ONE clear ask (a referral, or who to speak to).
+- Short sentences, everyday words.
+OUTPUT:
+- note: 1-2 sentences, at most 280 characters (a connection request note).
+- subject: under 70 characters, names the role.
+- message: 70-130 words, ends with a thank-you and the candidate's first name."""
 
 
 def _first_name(name: str) -> str:
@@ -262,7 +269,7 @@ async def build(job: JobPosting, match: Optional[MatchAssessment], profile: Cand
         try:
             import json
             from jobhunterx.intelligence.llm_structured import call_structured
-            res, _ = await call_structured(task="connect_draft", version="v1", model=_Draft, system=_SYS,
+            res, _ = await call_structured(task="connect_draft", version="v2", model=_Draft, system=_SYS,
                                            user="Facts:\n" + json.dumps(f, ensure_ascii=False, indent=1),
                                            chain="tailoring", max_tokens=700,
                                            cache_parts=(json.dumps(f, sort_keys=True),))

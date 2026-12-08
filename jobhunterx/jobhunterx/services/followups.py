@@ -43,13 +43,15 @@ class FollowUpDraft(BaseModel):
 
 
 _SYS = """You write a short, polite follow-up from a job seeker who applied for a job and has not heard back.
-Rules:
-- Use ONLY the facts given. Never invent achievements, numbers, dates, companies, tools or titles.
-- 40-85 words. Plain text. Start with "Hi," or "Hi there,". No flattery, no emojis, no placeholders like [Name].
-- Say which role and when they applied (the date given), restate interest in one line, mention at most 2 of the matched
-  skills and the one real role or project given, and ask one simple question (is the role still open / any update).
-- If follow_up_number is 2, keep it even shorter and say it is the last check-in.
-- End with a thank-you and the first name."""
+FACTS: use ONLY the facts in the JSON given. Never invent achievements, numbers, dates, companies, tools or titles.
+Mention no skill outside matched_skills. Copy names and dates exactly as given.
+SHAPE:
+- message: 40-85 words, plain text. Start with "Hi," or "Hi there,". Say which role and when they applied (applied_on,
+  if given), restate interest in one line, mention at most 2 matched skills and the one real role or project given,
+  then ask one simple question (is the role still open / is there an update). End with a thank-you and the first name.
+- If follow_up_number is 2 or more: under 50 words and say it is the last check-in.
+- subject: under 70 characters, names the role.
+STYLE: no flattery, no emojis, no [Name] placeholders, no guilt or pressure, no clichés (passionate, hard-working)."""
 
 
 def _now() -> datetime:
@@ -123,7 +125,7 @@ async def draft(job: JobPosting, match: Optional[MatchAssessment], profile: Cand
     if use_llm:
         try:
             from jobhunterx.intelligence.llm_structured import call_structured
-            res, _ = await call_structured(task="followup_draft", version="v1", model=FollowUpDraft, system=_SYS,
+            res, _ = await call_structured(task="followup_draft", version="v2", model=FollowUpDraft, system=_SYS,
                                            user="Facts:\n" + json.dumps(f, ensure_ascii=False, indent=1),
                                            chain="tailoring", max_tokens=500,
                                            cache_parts=(json.dumps(f, sort_keys=True),))
