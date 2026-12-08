@@ -1,0 +1,56 @@
+/* Growth views: proof-of-work coach, interview prep, market insights. Uses the design tokens from styles.css. */
+
+.view-growth { min-height: 0; }
+.growth-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 4px 24px; }
+
+.gr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.gr-grid > .card { min-width: 0; }
+
+.gr-table-wrap { overflow-x: auto; }
+.gr-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.gr-table th { text-align: left; font-weight: 500; color: var(--text-2); font-size: .78rem; padding: 6px 10px;
+  border-bottom: 1px solid var(--line-strong); white-space: nowrap; }
+.gr-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.gr-table tr:last-child td { border-bottom: none; }
+.gr-table .num { text-align: right; font-feature-settings: "tnum"; white-space: nowrap; }
+
+.gr-bar { position: relative; display: flex; align-items: center; min-width: 120px; height: 22px; border-radius: 999px;
+  background: color-mix(in srgb, var(--line-strong) 60%, transparent); overflow: hidden; }
+.gr-bar-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 999px;
+  transition: width .6s var(--ease); }
+.gr-bar-num { position: relative; padding-left: 8px; font-size: .78rem; color: var(--ink); }
+
+.gr-plan h2 { margin: 0; }
+.gr-milestone { display: flex; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.gr-days { flex: none; width: 82px; font-size: .8rem; color: var(--accent); padding-top: 2px; }
+.gr-goal { font-weight: 500; color: var(--ink); }
+.gr-checks { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.gr-checks label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.gr-checks input { margin-top: 4px; accent-color: var(--accent); }
+.gr-done { text-decoration: line-through; color: var(--text-3); }
+.gr-bullet { background: var(--accent-soft); padding: 10px 12px; border-radius: var(--radius-sm); font-size: .84rem; }
+.gr-queries { padding-left: 18px; }
+.gr-queries code { word-break: break-word; }
+.gr-form { border-top: 1px solid var(--line); padding-top: 14px; }
+.gr-form .field { display: flex; flex-direction: column; gap: 4px; }
+
+.gr-qlist { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
+.gr-qlist > li > .grow { display: inline-block; width: calc(100% - 80px); }
+.gr-qlist > li { position: relative; }
+.gr-qlist > li > .link-btn { position: absolute; right: 0; top: 0; }
+.gr-claim { margin: 4px 0 0; padding: 4px 10px; border-left: 3px solid var(--accent); color: var(--text-2); }
+.gr-question { font-weight: 500; color: var(--ink); }
+.gr-feedback { border-top: 1px solid var(--line); padding-top: 12px; }
+.gr-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.gr-history li { display: flex; gap: 8px; align-items: baseline; }
+.gr-history li > span { flex: 1; min-width: 0; }
+.gr-days-list { padding-left: 18px; }
+.gr-nodata { font-style: italic; }
+.gr-prep-btn { text-decoration: none; }
+
+@media (max-width: 640px) {
+  .gr-milestone { flex-direction: column; gap: 4px; }
+  .gr-qlist > li > .grow { width: 100%; }
+  .gr-qlist > li > .link-btn { position: static; }
+}
+@media (prefers-reduced-motion: reduce) { .gr-bar-fill { transition: none; } }

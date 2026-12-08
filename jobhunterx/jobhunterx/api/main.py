@@ -31,6 +31,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from jobhunterx import auth, storage
 from jobhunterx.api.routes import router
 from jobhunterx.api.routes_loop import router as loop_router
+from jobhunterx.api.routes_growth import router as growth_router
 from jobhunterx.api.ws import manager
 from jobhunterx.config.database import init_db, set_db_path
 from jobhunterx.config.logging import get_logger, setup_logging
@@ -250,6 +251,7 @@ async def _unhandled(request: Request, exc: Exception):
 app.include_router(auth.router)
 app.include_router(router)
 app.include_router(loop_router)
+app.include_router(growth_router)
 
 
 @app.get("/healthz", include_in_schema=False)
