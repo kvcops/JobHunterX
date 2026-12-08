@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="https://aistudio.google.com/apikey"><img src="https://img.shields.io/badge/Gemini_3.5_Flash_Lite-Google_AI-4285F4?style=for-the-badge&logo=google&logoColor=white" /></a>
-  <a href="https://groq.com"><img src="https://img.shields.io/badge/GPT--OSS_·_Kimi_K2_·_Qwen-Groq-F55036?style=for-the-badge" /></a>
+  <a href="https://groq.com"><img src="https://img.shields.io/badge/GPT--OSS_·_Qwen-Groq-F55036?style=for-the-badge" /></a>
   <a href="https://mistral.ai"><img src="https://img.shields.io/badge/Mistral_Large-Mistral-FF7000?style=for-the-badge&logo=mistral&logoColor=white" /></a>
   <a href="https://kilo.ai"><img src="https://img.shields.io/badge/Free_models,_no_key-Kilo_Gateway-8B5CF6?style=for-the-badge" /></a>
   <a href="https://build.nvidia.com"><img src="https://img.shields.io/badge/Nemotron_·_GLM_·_DeepSeek-NVIDIA_NIM-76B900?style=for-the-badge&logo=nvidia&logoColor=white" /></a>
@@ -553,22 +553,22 @@ graph LR
     end
     subgraph Kilo["🆓 Kilo Gateway (no key)"]
         K1["kilo-auto/free"]
-        K2["nemotron-3-super-120b:free"]
-        K3["dots-3-note · north-mini-code · laguna-s-2.1 · …"]
+        K2["nemotron-3-ultra-550b:free · nemotron-3.5-lightning:free"]
+        K3["nemotron-3.5-super-vl · nemotron-3-nano-omni · muse-ember-1.1 (all :free)"]
     end
     subgraph NIM["🟩 NVIDIA NIM (free key)"]
         N1["mistral-large-4 · nemotron-3-ultra-550b"]
-        N2["nemotron-3.5-super-vl · lightning · bolt · minimax-m3.1-flash · gpt-oss-20b · muse-glimmer"]
+        N2["nemotron-3.5-super-vl · lightning · bolt · nano-omni · minimax-m3.1-flash"]
     end
     subgraph Groq["⚡ Groq"]
         GR1["gpt-oss-120b / 20b"]
-        GR2["kimi-k2 · qwen3.8-27b"]
+        GR2["qwen3.8-27b (preview)"]
     end
     subgraph Mistral["🌀 Mistral"]
         M1["medium · small · large"]
     end
     subgraph LLM7["🆓 LLM7 (no key, last resort)"]
-        L1["GLM-5.3-Flash · DeepSeek-V4-Flash"]
+        L1["selectors: fast · default"]
     end
     G1 -->|fallback| N1 -->|fallback| K1 -->|fallback| GR1 -->|fallback| M1 -->|fallback| L1
 
@@ -590,10 +590,10 @@ graph LR
 
 | Task (Settings label) | Chain | Model order (a model without a key / switched off / not on your account is skipped) |
 |:--|:--|:--|
-| Quick tasks | `fast` | Gemini 3.5 Flash Lite → **NIM** (Nemotron 3.5 Lightning, Nemotron 3.5 Super VL, Nemotron 3.5 Bolt, GPT-OSS 20B, DiffusionGemma) → **Kilo** (Auto, Nemotron 3 Super, Dots 3 Note, North Mini Code, Laguna S) → Groq Qwen3.8 27B → Groq GPT-OSS 20B → Mistral Small → LLM7 |
-| Matching & analysis | `reasoning` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3 Ultra 550B, Nemotron 3.5 Super VL, MiniMax M3.1 Flash, GPT-OSS 20B, Nemotron 3.5 Lightning, Muse Glimmer 30B, Nemotron 3 Nano Omni, DiffusionGemma) → **Kilo** → Groq Qwen3.8 27B → Groq GPT-OSS 120B → Kimi K2 → Mistral Medium → LLM7 |
-| Resume & letter writing | `tailoring` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, GPT-OSS 20B, Muse Glimmer 30B, then MiniMax M3.1 Flash) → **Kilo** (Nemotron 3 Super, Auto) → Groq (Qwen3.8 27B, Kimi K2, GPT-OSS 120B) → Mistral Medium → LLM7 |
-| Resume reading, job reading, Company Scout | `extraction` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, Nemotron 3 Ultra 550B, GPT-OSS 20B, MiniMax M3.1 Flash, Nemotron 3.5 Lightning, Nemotron 3 Nano Omni) → **Kilo** → Groq Qwen3.8 27B → Mistral Medium → Groq GPT-OSS 120B → LLM7 |
+| Quick tasks | `fast` | Gemini 3.5 Flash Lite → **NIM** (Nemotron 3.5 Lightning, Nemotron 3.5 Super VL, Nemotron 3.5 Bolt, Nemotron 3 Nano Omni) → **Kilo** (Nemotron 3.5 Lightning, Nano Omni, Auto, Super VL, Muse Ember) → Groq Qwen3.8 27B → Groq GPT-OSS 20B → Mistral Small → LLM7 (`fast`, `default`) |
+| Matching & analysis | `reasoning` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3 Ultra 550B, Nemotron 3.5 Super VL, MiniMax M3.1 Flash, Nemotron 3.5 Lightning, Nemotron 3 Nano Omni) → **Kilo** (Ultra, Super VL, Auto, Muse Ember, Lightning, Nano Omni) → Groq Qwen3.8 27B → Groq GPT-OSS 120B → Mistral Medium → LLM7 |
+| Resume & letter writing | `tailoring` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, Nemotron 3.5 Lightning, then MiniMax M3.1 Flash) → **Kilo** (Super VL, Ultra, Auto, Muse Ember — all kept every fact in the rewrite test) → Groq (GPT-OSS 120B, Qwen3.8 27B) → Mistral Medium → LLM7 |
+| Resume reading, job reading, Company Scout | `extraction` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, Nemotron 3 Ultra 550B, MiniMax M3.1 Flash, Nemotron 3.5 Lightning, Nemotron 3 Nano Omni) → **Kilo** → Groq Qwen3.8 27B → Mistral Medium → Groq GPT-OSS 120B → LLM7 |
 | **Resume chat editor** | `editor` | Gemini 3.5 Flash Lite → **Kilo** free models only — thinking off |
 | Browser agent | `browser` | Gemini 3.5 Flash Lite → **NIM** (Nemotron 3.5 Super VL, Mistral Large 4, Nemotron 3 Ultra) → Kilo → Groq GPT-OSS 120B → Mistral Small → LLM7 |
 
@@ -626,32 +626,30 @@ thinking off, run through the app's own router):
 | **Nemotron 3 Ultra 550B** | 1–8 s, clean JSON, invented nothing | matching, reading, writing, browser agent |
 | **Nemotron 3.5 Super VL 120B** | 8/8, 0.8–2.3 s — the fastest of the strong models (dropped the figure, invented nothing) | quick tasks, matching, reading, browser agent |
 | **Nemotron 3.5 Lightning 30B** · **Nemotron 3.5 Bolt** | ~1 s, clean JSON | quick tasks |
-| **GPT-OSS 20B** | 2–6 s (reasoning effort *low*), invented nothing | all tasks |
 | **MiniMax M3.1 Flash** | 1–13 s with reasoning effort *low* (5–30 s without); the most thorough job-fit judgments, good prose, **but added the job's tools to a resume bullet** (fact-checker rejects those lines); shared endpoint often 429 | 2nd–4th for matching / reading, last for writing |
-| **Muse Glimmer 30B** (Meta) | 7/8, kept facts, but 7–21 s with one timeout | backup for matching and writing |
-| **DiffusionGemma 26B** | judged well, 3–15 s, but added the job's tools in both rewrites | late backup for quick tasks and matching — **never for writing** |
 | Nemotron 3 Nano Omni | 1.4 s when free, often "16/16 requests" busy | backup |
+
+**Retired by NVIDIA (8 Dec 2026, `410 Gone`):** GPT-OSS 20B (end of life 18 Nov 2026), Muse Glimmer 30B (24 Nov) and
+DiffusionGemma 26B (12 Nov) were removed. The router now rests any model that answers `410` / "end of life" for 12 h instead of
+calling it on every request.
 
 Not used: Nemotron 3 Super, Nemotron Nano 3 and Kimi K2.6 (listed, but not callable on a free key); DeepSeek V4.1 Flash, GLM 5.3
 Flash and Step 5 (time out on every try, 45–150 s); Laguna XS 2.1 ("busy" on every call); Llama models (never used here). **Measured speed** (streaming, ~500-token answers, free key, 29 Oct 2026):
 
 | Model | First token | Generation | Note |
 |:--|:--|:--|:--|
-| DiffusionGemma 26B | 12.3 s | ~400 tok/s | writes everything at once: slow to start, then instant |
 | Mistral Large 4 | 0.6 s | 187 tok/s | its reasoning can't be switched off (`none` / `minimal` are refused; at `low` ~58 % of output is reasoning) |
 | Nemotron 3.5 Lightning · Super VL | 0.5–0.6 s | 85–86 tok/s | |
 | Nemotron 3 Nano Omni | 0.6 s | 43 tok/s | |
-| GPT-OSS 20B | 4–9 s | 30 tok/s | |
 | Nemotron 3 Ultra 550B | 2.5 s | 16–40 tok/s | fine for short JSON (1–8 s); stalled on 2,000-token prose, so not used for writing |
 | MiniMax M3.1 Flash | 1.8 s | 18 tok/s | |
-| Muse Glimmer 30B | 5.9 s | 11 tok/s | |
 
 NVIDIA publishes no tokens-per-minute limit for the free endpoints — only the ~40 requests/minute.
 
 **Sized to each call** (`call_plan` in `config/models.py`): every NIM call gets an output budget with room for that model's
-reasoning (Mistral Large 4 × 2.5, MiniMax × 1.3, Muse × 1.2 — so answers are never cut off), a timeout that grows with the
+reasoning (Mistral Large 4 × 2.5, MiniMax × 1.3 — so answers are never cut off), a timeout that grows with the
 answer it is asked for (30 s for a short verdict, up to 150 s for a long CV), and a model that clearly can't finish an answer
-that long in ~2 minutes is skipped for that call only (e.g. Muse Glimmer for a CV) without being rested.
+that long in ~2 minutes is skipped for that call only (e.g. Nemotron 3 Ultra for a CV) without being rested.
 
 **Rate limits, handled gracefully** (tested with a burst of 60 parallel calls: 0 failed, NIM took what its budget allowed and the
 rest spilled to Kilo in 11 s):
@@ -680,15 +678,14 @@ e.g. `MODEL_LIMITS_JSON={"gemini/gemini-3.5-flash-lite": {"rpm": 30, "rpd": 1000
 |:--|:--|:--|:--|:--|:--|
 | Google AI Studio | `gemini-3.5-flash-lite` | 15 | 500 req | 250K | Fast; first choice everywhere; thinking kept at "minimal" |
 | Groq | `openai/gpt-oss-120b` | 30 | 1K req · 200K tok | 8K | Reasoning effort set to low |
-| Groq | `moonshotai/kimi-k2-instruct-0905` · `kimi-k2-instruct` | 60 | 1K req · 300K tok | 10K | Strong writing |
-| Groq | `qwen/qwen3.8-27b` | 30 | 1K req | — | Reasoning off |
+| Groq | `qwen/qwen3.8-27b` | 30 | 1K req | — | Reasoning off. Groq *preview* model: may be withdrawn at short notice |
 | Groq | `openai/gpt-oss-20b` | 30 | 1K req · 200K tok | 8K | Light and fast |
 | Mistral | `mistral-medium-latest` | 50 | — | 25K | Free plan limits are per account (Admin console → Limits) |
 | Mistral | `mistral-small-latest` | 50 | — | 50K | |
 | Mistral | `mistral-large-latest` | 4 | — | 250K | Very low request rate on the free plan |
-| Kilo Gateway | `kilo-auto/free` · `nvidia/nemotron-3-super-120b-a12b:free` · `nvidia/nemotron-3.5-super-vl:free` · `dots-studio/dots-3-note-preview:free` · `cohere/north-mini-code:free` · `poolside/laguna-s-2.1:free` · `xingchen-agi/xing4.0-29b-a4b:free` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | — | **200 req / hour per model** | — | No key. Measured 1–9 s per answer. May train on prompts |
-| LLM7 | `GLM-5.3-Flash` · `DeepSeek-V4-Flash-0731` | ~5 per minute (spaced) | small token quota | — | No key, one call at a time, 10–60 s: last resort |
-| NVIDIA NIM | `mistralai/mistral-large-4-1t-a52b` · `nvidia/nemotron-3.5-super-vl-120b-a12b` · `nvidia/nemotron-3.5-lightning-30b-a3b` · `nvidia/nemotron-3.5-bolt-e4b` · `nvidia/nemotron-3-ultra-550b-a55b` · `openai/gpt-oss-20b` · `minimaxai/minimax-m3.1-flash` · `meta/muse-glimmer-30b` · `google/diffusiongemma-26b-a4b-it` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | **40 per account** (paced at 36) | — | not published | Free key at build.nvidia.com; one shared budget for all NIM models. Thinking off (`enable_thinking: false`) or lowest (`reasoning_effort: low` for GPT-OSS, MiniMax, Mistral Large 4, Muse Glimmer); output budget and timeout sized to each call |
+| Kilo Gateway | `kilo-auto/free` · `nvidia/nemotron-3.5-lightning:free` · `nvidia/nemotron-3-ultra-550b-a55b:free` · `nvidia/nemotron-3.5-super-vl:free` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` · `meta/muse-ember-1.1:free` | — | **200 req / hour per model** | — | No key. Checked 8 Dec 2026: Lightning / Nano Omni 1–2 s; Ultra / Super VL usually 1–10 s but cold starts up to ~45 s. Muse Ember always reasons (its thinking switch is not sent). May train on prompts |
+| LLM7 | selectors `fast` · `default` (LLM7 picks a free model) | ~5 per minute (spaced) | small per-client token quota | — | No key, one call at a time: last resort. LLM7 is phasing out fixed model IDs; only tier "turbo" models are free (a "pro" model answers 402 even when `usage_based_only` is false) |
+| NVIDIA NIM | `mistralai/mistral-large-4-1t-a52b` · `nvidia/nemotron-3.5-super-vl-120b-a12b` · `nvidia/nemotron-3.5-lightning-30b-a3b` · `nvidia/nemotron-3.5-bolt-e4b` · `nvidia/nemotron-3-ultra-550b-a55b` · `minimaxai/minimax-m3.1-flash` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | **40 per account** (paced at 36) | — | not published | Free key at build.nvidia.com; one shared budget for all NIM models. Thinking off (`enable_thinking: false`) or lowest (`reasoning_effort: low` for MiniMax and Mistral Large 4); output budget and timeout sized to each call |
 
 > [!NOTE]
 > Resume upload runs in the background with live progress, so a slow free-tier call never times out the page.

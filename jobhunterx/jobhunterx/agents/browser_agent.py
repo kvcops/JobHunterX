@@ -677,11 +677,13 @@ def _actions_of(model_output: Any, state: Any) -> list[str]:
 
 # ---------------------------------------------------------------------------- building blocks
 
-# Kilo free models that drive the browser well. Measured Oct 2026 with browser-use's output format: all four answer in
-# 1-4 s. Nemotron 3 Nano Omni is left out: it returns no choices for agent-style prompts.
-_KILO_BROWSER = ["nvidia/nemotron-3-super-120b-a12b:free", "kilo-auto/free", "nvidia/nemotron-3.5-super-vl:free", "poolside/laguna-s-2.1:free"]
-# LLM7 free model (no key): last resort only — measured 17 Oct 2026 at 10-60 s per answer.
-_LLM7_BROWSER = ["GLM-5.3-Flash"]
+# Kilo free models for the browser agent (re-checked 8 Dec 2026 against Kilo's live model list). Nemotron 3 Super 120B and
+# Laguna S 2.1 were removed by Kilo (404); Nemotron 3 Ultra (the same model the NIM list leads with) and Lightning replace them.
+# Nemotron 3 Nano Omni stays out: it returned no choices for agent-style prompts in Oct 2026.
+_KILO_BROWSER = ["nvidia/nemotron-3-ultra-550b-a55b:free", "kilo-auto/free", "nvidia/nemotron-3.5-super-vl:free",
+                 "nvidia/nemotron-3.5-lightning:free"]
+# LLM7 (no key): last resort only. GLM-5.3-Flash is gone ("model_unavailable"); the "fast" selector lets LLM7 pick a free model.
+_LLM7_BROWSER = ["fast"]
 _NIM_BROWSER = ["nvidia/nemotron-3.5-super-vl-120b-a12b", "mistralai/mistral-large-4-1t-a52b",
                 "nvidia/nemotron-3-ultra-550b-a55b"]   # NIM free key: 40/min; fastest strong models first, thinking off / low
 
@@ -713,7 +715,7 @@ def _free_llm(provider: str, model: str, key: str) -> Any:
             create = client.chat.completions.create
 
             async def create_free(*, messages: list, **kw: Any) -> Any:
-                kw["extra_body"] = (oc.KILO_EXTRA if provider == "kilo" else oc.nim_extra(model) if provider == "nvidia"
+                kw["extra_body"] = (oc.kilo_extra(model) if provider == "kilo" else oc.nim_extra(model) if provider == "nvidia"
                                     else oc.LLM7_EXTRA)   # thinking off
                 resp = await create(messages=[text_only(m) for m in messages], **kw)
                 for choice in resp.choices or []:
