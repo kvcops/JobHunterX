@@ -1,0 +1,330 @@
+/* Agents at work (desks and the 3D world), company monitors, the Scout live window, admin start. Part of styles.css (imported in order). */
+/* ------------------------------------------------------------------ activity view toggle */
+.view-toggle { display: inline-flex; padding: 3px; gap: 2px; border-radius: 99px; background: var(--card-hi); border: 1px solid var(--line); }
+.view-toggle button { all: unset; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; padding: 5px 11px; border-radius: 99px; font-size: .78rem; color: var(--text-2); cursor: pointer; transition: background .2s, color .2s; }
+.view-toggle button.on { background: var(--card-solid); color: var(--ink); box-shadow: 0 1px 4px rgba(0,0,0,.08); font-weight: 500; }
+.view-toggle button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* ------------------------------------------------------------------ agents at work */
+.aw-office { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 2px; }
+.aw-floor { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.aw-desk { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 8px 10px; border-radius: 16px;
+  background: var(--card-solid); border: 1px solid var(--line); transition: border-color .4s, box-shadow .4s, transform .4s var(--spring); }
+.aw-desk.is-running { border-color: hsl(var(--h) 70% 62%); box-shadow: 0 0 0 3px hsl(var(--h) 80% 60% / .14); transform: translateY(-2px); }
+.aw-desk.is-done { background: color-mix(in srgb, var(--success) 4%, var(--card-solid)); }
+.aw-stage { position: relative; width: 100%; height: 112px; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+.aw-walker { position: relative; z-index: 2; width: 50px; height: 70px; margin-bottom: 9px; }
+.aw-person { width: 100%; height: 100%; overflow: visible; }
+.aw-person .aw-body { fill: hsl(var(--h) 62% 56%); }
+.aw-person .aw-arm rect, .aw-person .aw-leg rect { fill: hsl(var(--h) 50% 42%); }
+.aw-person .aw-head { fill: #efc29d; }
+.aw-person .aw-hair, .aw-person .aw-eye { fill: #2a2a32; }
+.aw-person .aw-shadow { fill: rgba(0, 0, 0, .13); }
+.aw-person .aw-leg, .aw-person .aw-arm { transform-box: fill-box; transform-origin: 50% 8%; }
+.aw-person .aw-head, .aw-person .aw-hair, .aw-person .aw-eye { transform-box: view-box; transform-origin: 30px 24px; }
+.aw-table { position: absolute; z-index: 3; bottom: 4px; left: 50%; transform: translateX(-50%); width: 68%; height: 12px; border-radius: 6px;
+  background: color-mix(in srgb, hsl(var(--h) 40% 60%) 28%, var(--card-hi)); border: 1px solid var(--line); }
+.aw-prop { position: absolute; top: -20px; right: 4px; width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--card-solid); border: 1px solid var(--line); color: hsl(var(--h) 60% 45%); }
+.aw-bubble { position: absolute; z-index: 4; top: 0; left: 4px; right: 4px; padding: 4px 7px; border-radius: 9px; background: var(--card-hi); border: 1px solid var(--line);
+  font-size: .66rem; line-height: 1.3; color: var(--text-2); text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.is-running .aw-bubble { color: var(--ink); border-color: hsl(var(--h) 70% 62%); background: color-mix(in srgb, hsl(var(--h) 80% 60%) 8%, var(--card-solid)); }
+.aw-zzz { position: absolute; top: 14px; right: 26%; font-size: .72rem; font-weight: 600; color: var(--text-3); }
+.aw-zzz span { display: inline-block; }
+.aw-check { position: absolute; z-index: 4; top: 38px; right: 20%; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--success); color: #fff; animation: pop .45s var(--spring); }
+.aw-name { display: flex; flex-direction: column; align-items: center; line-height: 1.2; text-align: center; }
+.aw-name strong { font-size: .78rem; font-weight: 500; color: var(--ink); }
+.aw-name span { font-size: .66rem; color: var(--text-3); }
+.is-running .aw-name span { color: hsl(var(--h) 65% 42%); font-weight: 500; }
+.aw-metric { font-family: var(--mono); font-size: .64rem; color: var(--text-2); text-align: center; }
+.is-pending .aw-person { filter: grayscale(.9); opacity: .5; }
+.is-failed .aw-person .aw-body { fill: var(--danger); }
+.aw-paper { position: absolute; z-index: 1; left: 2px; top: 48%; width: 12px; height: 15px; border-radius: 2px; opacity: 0; animation: awFly 2.4s ease-in infinite;
+  background: linear-gradient(var(--line-strong), var(--line-strong)) 3px 4px / 6px 1px no-repeat,
+    linear-gradient(var(--line-strong), var(--line-strong)) 3px 7px / 6px 1px no-repeat,
+    linear-gradient(var(--line-strong), var(--line-strong)) 3px 10px / 4px 1px no-repeat, #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18), inset 0 0 0 1px hsl(var(--h) 45% 70%); }
+.aw-paper.p2 { animation-delay: .8s; }
+.aw-paper.p3 { animation-delay: 1.6s; }
+
+/* what each agent does while working */
+.is-running.act-walk .aw-walker { animation: awRoam 5s ease-in-out infinite; }
+.is-running.act-walk .aw-leg-l, .is-running.act-think .aw-leg-l { animation: awStep .42s ease-in-out infinite alternate; }
+.is-running.act-walk .aw-leg-r, .is-running.act-think .aw-leg-r { animation: awStep .42s ease-in-out infinite alternate-reverse; }
+.is-running.act-walk .aw-arm-l { animation: awSwing .42s ease-in-out infinite alternate-reverse; }
+.is-running.act-walk .aw-arm-r { animation: awSwing .42s ease-in-out infinite alternate; }
+.is-running.act-type .aw-arm-l { animation: awType .3s ease-in-out infinite; }
+.is-running.act-type .aw-arm-r { animation: awType .3s ease-in-out .15s infinite; }
+.is-running.act-type .aw-walker, .is-running.act-read .aw-walker { animation: awBob 1.2s ease-in-out infinite; }
+.is-running.act-read .aw-arm-r { transform: rotate(-70deg); }
+.is-running.act-read .aw-head, .is-running.act-read .aw-hair, .is-running.act-read .aw-eye { animation: awNod 1.6s ease-in-out infinite; }
+.is-running.act-stamp .aw-arm-r { animation: awStamp 1.1s ease-in-out infinite; }
+.is-running.act-stamp .aw-prop { animation: awThump 1.1s ease-in-out infinite; }
+.is-running.act-think .aw-walker { animation: awPace 4s ease-in-out infinite; }
+.is-running.act-think .aw-head, .is-running.act-think .aw-hair, .is-running.act-think .aw-eye { animation: awTilt 2s ease-in-out infinite; }
+.is-running.act-cheer .aw-arm-l, .is-done.act-cheer .aw-arm-l { animation: awWave .6s ease-in-out infinite alternate; }
+.is-running.act-cheer .aw-arm-r, .is-done.act-cheer .aw-arm-r { animation: awWave .6s ease-in-out .3s infinite alternate; }
+.is-pending .aw-zzz span:nth-child(1) { animation: awZ 2.4s ease-in-out infinite; }
+.is-pending .aw-zzz span:nth-child(2) { animation: awZ 2.4s ease-in-out .5s infinite; }
+
+@keyframes awRoam { 0% { transform: translateX(-34px) scaleX(1); } 46% { transform: translateX(34px) scaleX(1); } 50% { transform: translateX(34px) scaleX(-1); }
+  96% { transform: translateX(-34px) scaleX(-1); } 100% { transform: translateX(-34px) scaleX(1); } }
+@keyframes awPace { 0% { transform: translateX(-14px) scaleX(1); } 46% { transform: translateX(14px) scaleX(1); } 50% { transform: translateX(14px) scaleX(-1); }
+  96% { transform: translateX(-14px) scaleX(-1); } 100% { transform: translateX(-14px) scaleX(1); } }
+@keyframes awStep { from { transform: rotate(20deg); } to { transform: rotate(-20deg); } }
+@keyframes awSwing { from { transform: rotate(24deg); } to { transform: rotate(-24deg); } }
+@keyframes awType { 0%, 100% { transform: rotate(-20deg); } 50% { transform: rotate(-42deg); } }
+@keyframes awBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes awNod { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(7deg); } }
+@keyframes awTilt { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes awStamp { 0%, 55% { transform: rotate(-20deg); } 70% { transform: rotate(-150deg); } 85%, 100% { transform: rotate(-20deg); } }
+@keyframes awThump { 0%, 80% { transform: scale(1); } 86% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@keyframes awWave { from { transform: rotate(-150deg); } to { transform: rotate(-190deg); } }
+@keyframes awZ { 0% { transform: translate(0, 4px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(6px, -8px); opacity: 0; } }
+@keyframes awFly { 0% { transform: translate(0, 0) rotate(-12deg); opacity: 0; } 15% { opacity: 1; } 75% { transform: translate(58px, 12px) rotate(10deg); opacity: 1; }
+  100% { transform: translate(66px, 16px) rotate(12deg) scale(.6); opacity: 0; } }
+
+:root[data-motion="reduced"] .aw-office * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { :root[data-motion="system"] .aw-office * { animation: none !important; } }
+@media (max-width: 700px) { .aw-floor { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* agents at work — compact when the panel is short (e.g. 1366x768): one row, captions on top */
+.aw-office { container: awoffice / size; }
+.aw-caption { display: none; }
+@container awoffice (max-height: 330px) {
+  .aw-caption { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; font-size: .74rem; color: var(--text-2); }
+  .aw-caption span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .aw-caption strong { color: hsl(var(--h) 60% 42%); font-weight: 600; }
+  .aw-floor { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .aw-desk { padding: 6px 4px 8px; border-radius: 12px; }
+  .aw-stage { height: 80px; }
+  .aw-walker { width: 36px; height: 50px; margin-bottom: 8px; }
+  .aw-bubble, .aw-metric, .aw-name span { display: none; }
+  .aw-zzz { top: 4px; }
+  .aw-check { top: 12px; right: 10%; }
+  .aw-name strong { font-size: .68rem; }
+  .aw-prop { width: 18px; height: 18px; top: -16px; }
+}
+@media (max-width: 900px) { .aw-office { container-type: inline-size; height: auto; overflow: visible; } }
+
+/* ------------------------------------------------------------------ agents at work — 3D world */
+.aw3d { position: relative; flex: 1; min-height: 220px; display: flex; }
+.aw3d-frame { position: relative; flex: 1; min-height: 0; border-radius: 18px; overflow: hidden; border: 1px solid var(--line);
+  background: radial-gradient(120% 90% at 50% 0%, #fdf6ee 0%, #f3ece4 55%, #ebe2d8 100%); }
+:root[data-theme="dark"] .aw3d-frame { background: radial-gradient(120% 90% at 50% 0%, #22222a 0%, #19191f 60%, #131317 100%); }
+.aw3d-canvas { position: absolute; inset: 0; }
+.aw3d-canvas canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.aw3d-canvas canvas.grabbing { cursor: grabbing; }
+.aw3d-tags { position: absolute; inset: 0; pointer-events: none; }
+.aw3d-tag { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: opacity .3s; will-change: transform; }
+.aw3d-name { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px; font-size: .7rem; font-weight: 500; white-space: nowrap;
+  background: color-mix(in srgb, var(--card-solid) 88%, transparent); border: 1px solid var(--line); color: var(--ink);
+  box-shadow: 0 4px 12px -6px rgba(0, 0, 0, .3); backdrop-filter: blur(6px); }
+.aw3d-name .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+.aw3d-tag.is-running .aw3d-name { border-color: hsl(var(--h) 70% 60%); }
+.aw3d-tag.is-running .aw3d-name .dot { background: hsl(var(--h) 75% 55%); box-shadow: 0 0 0 3px hsl(var(--h) 80% 60% / .25); animation: pulse 1.4s infinite; }
+.aw3d-tag.is-done .aw3d-name .dot { background: var(--success); }
+.aw3d-tag.is-pending .aw3d-name { opacity: .7; }
+.aw3d-say { max-width: 210px; padding: 6px 10px; border-radius: 12px; font-size: .7rem; line-height: 1.35; text-align: center;
+  background: var(--card-solid); border: 1px solid var(--line); color: var(--text-2); box-shadow: 0 8px 22px -12px rgba(0, 0, 0, .45);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; position: relative; }
+.aw3d-say::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 9px; height: 9px; background: inherit; border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line); transform: translateX(-50%) rotate(45deg); }
+.aw3d-tag.is-running .aw3d-say { color: var(--ink); border-color: hsl(var(--h) 70% 62%); max-width: 240px; font-weight: 500; }
+.aw3d-tag.is-done .aw3d-say { font-family: var(--mono); font-size: .64rem; padding: 4px 8px; }
+.aw3d-zzz { font-size: .8rem; font-weight: 700; color: var(--text-3); }
+.aw3d-zzz span { display: inline-block; animation: awZ 2.4s ease-in-out infinite; }
+.aw3d-zzz span + span { animation-delay: .5s; }
+.aw3d-loading { position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; color: var(--text-2); }
+.aw3d-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
+.aw3d-hint { font-size: .72rem; color: var(--text-2); padding: 5px 10px; border-radius: 99px; background: color-mix(in srgb, var(--card-solid) 80%, transparent);
+  backdrop-filter: blur(6px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.aw3d-hint strong { color: var(--ink); font-weight: 500; }
+.aw3d-btn { all: unset; pointer-events: auto; cursor: pointer; font-size: .74rem; padding: 6px 12px; border-radius: 99px; color: var(--ink);
+  background: color-mix(in srgb, var(--card-solid) 90%, transparent); border: 1px solid var(--line); backdrop-filter: blur(6px); white-space: nowrap; }
+.aw3d-btn:hover { border-color: var(--line-strong); }
+.aw3d-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+/* expanded: the same world, big and centred */
+.aw3d-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(10, 10, 14, .42); backdrop-filter: blur(3px); animation: fade .25s; }
+.aw3d.is-big .aw3d-frame { position: fixed; z-index: 901; inset: 4vh 4vw; box-shadow: 0 40px 90px -30px rgba(0, 0, 0, .55); animation: pop .35s var(--spring); }
+.aw3d.is-big .aw3d-say { max-width: 280px; font-size: .78rem; }
+.aw3d.is-big .aw3d-name { font-size: .78rem; }
+:root[data-motion="reduced"] .aw3d * { animation: none !important; }
+@media (max-width: 900px) { .aw3d { min-height: 340px; } }
+/* while the 3D world is expanded, its ancestors must not trap position:fixed (blur/transform/filter create containing blocks) */
+*:has(> * .aw3d.is-big), *:has(.aw3d.is-big) { transform: none !important; filter: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; contain: none !important; animation: none !important; }
+/* small panel: only the agents working right now speak; results show when expanded */
+.aw3d-frame { container: aw3dframe / size; }
+@container aw3dframe (max-height: 520px) {
+  .aw3d-tag.is-pending .aw3d-name { opacity: .55; }
+  .aw3d-say { max-width: 190px !important; font-size: .66rem; }
+}
+/* robots speak only while something is happening; names stay small */
+.aw3d-tag.talking .aw3d-say { animation: pop .3s var(--spring); }
+.aw3d-tag .aw3d-say { color: var(--ink); border-color: hsl(var(--h) 70% 62%); max-width: 240px; font-weight: 500; }
+.aw3d-btn[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+
+/* agents office: rooms, office talk, robot card */
+.aw3d-tag .aw3d-say.is-chat { font-weight: 400; font-style: italic; color: var(--text-2); border-style: dashed; border-color: hsl(var(--h) 45% 70%); }
+.aw3d-tag.is-selected .aw3d-name { border-color: hsl(var(--h) 75% 55%); box-shadow: 0 0 0 3px hsl(var(--h) 80% 60% / .28), 0 4px 12px -6px rgba(0, 0, 0, .3); }
+.aw3d-rooms { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.aw3d-chip { all: unset; pointer-events: auto; cursor: pointer; font-size: .72rem; padding: 5px 11px; border-radius: 99px; color: var(--text-2);
+  background: color-mix(in srgb, var(--card-solid) 86%, transparent); border: 1px solid var(--line); backdrop-filter: blur(6px); white-space: nowrap; }
+.aw3d-chip:hover { color: var(--ink); border-color: var(--line-strong); }
+.aw3d-chip[aria-pressed="true"] { color: var(--ink); font-weight: 500; border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.aw3d-chip:focus-visible, .aw3d-x:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.aw3d-x { all: unset; cursor: pointer; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; font-size: 1.05rem; line-height: 1; color: var(--text-2); }
+.aw3d-x:hover { background: var(--card-hi); color: var(--ink); }
+.aw3d-log { position: absolute; top: 46px; right: 10px; bottom: 54px; width: min(300px, 46%); display: flex; flex-direction: column; border-radius: 16px;
+  background: color-mix(in srgb, var(--card-solid) 94%, transparent); border: 1px solid var(--line); backdrop-filter: blur(10px);
+  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .45); animation: pop .3s var(--spring); z-index: 1100; }
+.aw3d-log-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 10px 8px 14px; border-bottom: 1px solid var(--line); }
+.aw3d-log-head > div { display: flex; flex-direction: column; gap: 1px; }
+.aw3d-log-head strong { font-size: .82rem; font-weight: 600; color: var(--ink); }
+.aw3d-log-list { list-style: none; margin: 0; padding: 8px 10px 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.aw3d-log-list li { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border-radius: 10px; border-left: 3px solid hsl(var(--h) 65% 58%);
+  background: color-mix(in srgb, hsl(var(--h) 60% 60%) 7%, transparent); font-size: .74rem; line-height: 1.35; }
+.aw3d-log-list li.is-chat { border-left-style: dashed; }
+.aw3d-log-list li.is-chat .what { font-style: italic; color: var(--text-2); }
+.aw3d-log-list .who { display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--ink); font-size: .72rem; }
+.aw3d-log-list .who .dot { width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--h) 70% 55%); }
+.aw3d-log-list .when { margin-left: auto; font-weight: 400; font-size: .64rem; color: var(--text-3); font-family: var(--mono); }
+.aw3d-log-list .what { color: var(--text); }
+.aw3d-log-list li.aw3d-log-empty { border: 0; background: none; color: var(--text-3); font-size: .74rem; }
+.aw3d-log-list li.aw3d-log-end { padding: 0; border: 0; background: none; }
+.aw3d-card { position: absolute; left: 10px; bottom: 54px; width: min(320px, calc(100% - 20px)); padding: 12px 12px 12px 14px; border-radius: 16px; z-index: 1100;
+  background: color-mix(in srgb, var(--card-solid) 95%, transparent); border: 1px solid hsl(var(--h) 55% 70%); backdrop-filter: blur(10px);
+  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, .5); animation: pop .3s var(--spring); display: flex; flex-direction: column; gap: 6px; }
+.aw3d-card-head { display: flex; align-items: center; gap: 8px; }
+.aw3d-card-head .dot { width: 10px; height: 10px; border-radius: 50%; background: hsl(var(--h) 70% 55%); box-shadow: 0 0 0 3px hsl(var(--h) 80% 60% / .22); }
+.aw3d-card-head strong { font-size: .9rem; font-weight: 600; color: var(--ink); }
+.aw3d-card-head .aw3d-x { margin-left: auto; }
+.aw3d-state { font-size: .66rem; padding: 2px 8px; border-radius: 99px; background: var(--card-hi); color: var(--text-2); }
+.aw3d-state.is-running { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.aw3d-state.is-done { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.aw3d-card-role { margin: 0; font-size: .76rem; color: var(--text-2); }
+.aw3d-card-metric { font-family: var(--mono); font-size: .74rem; color: var(--ink); }
+.aw3d-card-lines { margin: 2px 0 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 3px; font-size: .72rem; color: var(--text); line-height: 1.35; }
+@container aw3dframe (max-width: 620px) {
+  .aw3d-rooms .aw3d-chip { font-size: .66rem; padding: 4px 8px; }
+  .aw3d-log { width: calc(100% - 20px); top: auto; height: 46%; }
+  .aw3d-hint .muted { display: none; }
+}
+/* the expanded agents office covers everything, including the sidebar (which otherwise sits above the main panel) */
+:root:has(.aw3d.is-big) .sidebar { z-index: 0; }
+/* the agents' office opened with no search running */
+.mission.idle.office { align-items: stretch; justify-content: flex-start; text-align: left; gap: 12px; padding: 18px 20px; }
+.mission.idle.office .aw3d { min-height: 360px; }
+@container aw3dframe (max-height: 340px) { .aw3d-rooms { display: none; } }      /* small panel: rooms live in the expanded view */
+
+/* agents' office v2: emotions, kinds of talk, the agent card (mood, memories, friends, ask) */
+.aw3d-name { gap: 6px; padding: 3px 10px 3px 7px; backdrop-filter: blur(6px); }
+.aw3d-face { width: 22px; height: 14px; border-radius: 4px; background: #000; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
+/* a label moved out of the way keeps a thin pointer down to its robot */
+.aw3d-tag::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1.5px; height: var(--lead, 0px); margin-left: -.75px;
+  background: hsl(var(--h) 55% 60% / .7); transform-origin: top center; transform: rotate(var(--lead-a, 0rad)); pointer-events: none; }
+.aw3d-name .dot { margin-left: 2px; }
+.aw3d-say { position: relative; box-shadow: 0 10px 24px -14px rgba(0, 0, 0, .45); }
+.aw3d-tag .aw3d-say.is-ai { font-style: normal; font-weight: 450; color: var(--ink); border-style: solid; border-color: hsl(var(--h) 60% 62%);
+  background: linear-gradient(135deg, color-mix(in srgb, hsl(var(--h) 80% 70%) 14%, var(--card-solid)), var(--card-solid)); padding-right: 30px; }
+.aw3d-ai { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font: 700 .54rem/1 var(--mono); letter-spacing: .04em; padding: 3px 4px;
+  border-radius: 5px; color: #fff; background: linear-gradient(135deg, hsl(var(--h) 70% 52%), hsl(calc(var(--h) + 50) 70% 52%)); }
+.aw3d-tag .aw3d-say.is-play { font-style: normal; font-weight: 650; color: var(--ink); border: 1.5px solid hsl(var(--h) 80% 55%); background: color-mix(in srgb, hsl(var(--h) 90% 70%) 18%, var(--card-solid)); animation: awBounce .5s var(--spring); }
+.aw3d-tag .aw3d-say.is-think { font-style: italic; color: var(--text-3); border-style: dotted; border-radius: 16px; }
+.aw3d-tag .aw3d-say.is-ask { font-style: normal; font-weight: 450; color: var(--ink); max-width: 300px; text-align: left; border: 1.5px solid hsl(var(--h) 70% 55%); }
+.aw3d-dots { display: inline-flex; gap: 3px; padding: 2px 2px; }
+.aw3d-dots i { width: 5px; height: 5px; border-radius: 50%; background: hsl(var(--h) 50% 55%); animation: awDot 1.1s infinite ease-in-out; }
+.aw3d-dots i:nth-child(2) { animation-delay: .15s; } .aw3d-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes awDot { 0%, 80%, 100% { transform: translateY(0); opacity: .45; } 40% { transform: translateY(-4px); opacity: 1; } }
+@keyframes awBounce { 0% { transform: scale(.7); } 60% { transform: scale(1.08); } 100% { transform: none; } }
+.aw3d-loading { gap: 10px; display: flex; align-items: center; justify-content: center; }
+.aw3d-spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+.aw3d-card { width: min(340px, calc(100% - 20px)); max-height: calc(100% - 110px); overflow-y: auto; gap: 8px; }
+.aw3d-card-face { width: 34px; height: 21px; border-radius: 6px; background: #000; flex: none; }
+.aw3d-meters { display: grid; gap: 4px; }
+.aw3d-meter { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 8px; font-size: .68rem; color: var(--text-2); }
+.aw3d-meter i { height: 6px; border-radius: 99px; background: var(--card-hi); overflow: hidden; }
+.aw3d-meter b { display: block; height: 100%; border-radius: inherit; transition: width .6s var(--ease); }
+.aw3d-meter b.joy { background: linear-gradient(90deg, #f5b942, #f57d42); }
+.aw3d-meter b.energy { background: linear-gradient(90deg, #4cc38a, #2fa3c4); }
+.aw3d-meter b.stress { background: linear-gradient(90deg, #e57373, #c2185b); }
+.aw3d-sub { font-size: .64rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.aw3d-mem ul { margin: 3px 0 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 2px; font-size: .71rem; color: var(--text); line-height: 1.35; }
+.aw3d-mem em { color: var(--text-3); font-style: normal; font-size: .66rem; }
+.aw3d-friends { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .7rem; color: var(--text-2); }
+.aw3d-friends strong { color: var(--ink); font-weight: 600; }
+.aw3d-qa { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.aw3d-qa li { display: flex; flex-direction: column; gap: 3px; font-size: .72rem; }
+.aw3d-qa .q { align-self: flex-end; max-width: 85%; padding: 5px 9px; border-radius: 12px 12px 3px 12px; background: var(--ink); color: var(--on-ink); }
+.aw3d-qa .a { align-self: flex-start; max-width: 92%; padding: 6px 9px; border-radius: 12px 12px 12px 3px; background: color-mix(in srgb, hsl(var(--h) 70% 60%) 14%, var(--card-hi)); color: var(--text); line-height: 1.4; }
+.aw3d-ask { display: flex; gap: 6px; }
+.aw3d-ask input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit; font-size: .74rem; }
+.aw3d-ask input:focus { outline: 2px solid hsl(var(--h) 65% 55%); outline-offset: 0; border-color: transparent; }
+.aw3d-ask .aw3d-btn:disabled { opacity: .5; cursor: default; }
+.aw3d-card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.aw3d-log-list li.is-ai { border-left-style: solid; background: color-mix(in srgb, hsl(var(--h) 70% 60%) 7%, transparent); }
+.aw3d-log-list li.is-play .what { font-weight: 600; }
+.aw3d-log-list li.is-memory { border-left-style: dotted; }
+.aw3d-log-list li.is-memory .what { color: var(--text-2); font-size: .7rem; }
+.aw3d-tag.is-done .aw3d-say { font-family: inherit; font-size: .7rem; padding: 6px 10px; }
+.aw3d.is-big .aw3d-tag.is-done .aw3d-say { font-size: .78rem; }
+
+/* Your companies (Company Scout monitors) */
+.my-companies { gap: 12px; }
+.my-companies .sec-title { margin-top: 0; }
+.monitor-form { display: grid; grid-template-columns: 1.2fr 1fr 1fr auto; gap: 8px; align-items: center; }
+@media (max-width: 760px) { .monitor-form { grid-template-columns: 1fr; } }
+.monitor-list { display: flex; flex-direction: column; gap: 8px; }
+.monitor-row { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.monitor-head { display: flex; gap: 12px; align-items: flex-start; }
+.monitor-head .grow { min-width: 0; }
+.monitor-actions { flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.monitor-step { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monitor-feed { padding-left: 52px; }
+.monitor-jobs { padding-left: 52px; }
+.monitor-job-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 5px; font-size: .84rem; max-height: 320px; overflow: auto; }
+.monitor-job-list a { color: var(--text); }
+.tone-text-danger { color: var(--danger); }
+@media (max-width: 760px) { .monitor-head { flex-wrap: wrap; } .monitor-actions { width: 100%; justify-content: flex-start; } .monitor-feed, .monitor-jobs { padding-left: 0; } }
+.my-companies-title { margin: 0 0 4px; font-size: 1.05rem; font-weight: 600; }
+
+/* Company Scout live window: floats bottom-right while a scout runs; minimise, bigger/smaller, drag by the title bar.
+   It is rendered into <body>, so `fixed` means the screen; the big size is limited by the screen's height too. */
+.scout-window { position: fixed; right: 18px; bottom: 18px; z-index: 60; width: min(420px, calc(100vw - 32px)); padding: 10px;
+  display: flex; flex-direction: column; gap: 6px; box-shadow: 0 24px 48px -20px rgba(0,0,0,.45); background: var(--card-solid);
+  max-height: calc(100dvh - 16px); transition: width .18s ease; }
+.scout-window.is-big { width: min(900px, calc(100vw - 32px), calc((100dvh - 230px) * 1.42)); min-width: min(420px, calc(100vw - 32px)); }
+.scout-window.is-min { width: min(340px, calc(100vw - 32px)); padding: 8px 10px; gap: 2px; }
+.scout-window.is-min .scout-body { display: none; }
+.scout-window.is-dragging { transition: none; user-select: none; box-shadow: 0 30px 60px -18px rgba(0,0,0,.55); }
+.scout-body { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.scout-bar { display: flex; align-items: center; gap: 8px; font-size: .84rem; cursor: grab; touch-action: none; user-select: none; }
+.scout-window.is-dragging .scout-bar { cursor: grabbing; }
+.scout-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scout-ctrls { display: flex; gap: 2px; flex: none; }
+.scout-ctrls .icon-btn { width: 26px; height: 26px; }
+.scout-now { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 16px; }
+.scout-url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
+.scout-screen { position: relative; border-radius: 10px; overflow: hidden; background: #111; aspect-ratio: 1280 / 900; }
+.scout-screen canvas { width: 100%; height: 100%; object-fit: contain; display: block; }
+.scout-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: #ddd; font-size: .82rem; }
+.scout-steps { margin: 0; padding-left: 18px; font-size: .78rem; color: var(--text-2); display: grid; gap: 2px; }
+.scout-steps li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scout-steps li.is-now { color: var(--ink); font-weight: 500; }
+@media (max-width: 760px) { .scout-window, .scout-window.is-big, .scout-window.is-min { right: 16px; left: 16px; width: auto; min-width: 0; bottom: 16px; }
+  .scout-bar { cursor: default; } }
+
+/* Admin start screen (prod mode) */
+.admin-start, .admin-users { max-width: 980px; margin: 0 auto; padding: 28px 16px 40px; }
+.admin-start { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; }
+.admin-start-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 18px; }
+.admin-start-head .brand { display: flex; align-items: center; gap: 10px; }
+.admin-start h1 { margin: 6px 0 0; }
+.admin-start-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; width: 100%; max-width: 640px; margin-top: 18px; }
+.admin-card { display: grid; justify-items: center; gap: 8px; padding: 26px 20px; cursor: pointer; text-align: center; color: inherit; font: inherit;
+  border: 1px solid var(--line, transparent); transition: transform .18s ease, border-color .18s ease; }
+.admin-card:hover, .admin-card:focus-visible { transform: translateY(-2px); border-color: var(--accent); }
+.admin-card-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); }
+.admin-users .view { min-height: 0; }
+

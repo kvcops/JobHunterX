@@ -1,0 +1,100 @@
+/* ==========================================================================
+   JobHunterX — "Calm" design system, v2
+   Light-first and editorial: warm off-white canvas with a soft pastel wash,
+   white cards, black pill actions, one warm accent. App-like: the viewport is
+   the canvas — panes scroll internally, the page never becomes a long scroll.
+   Type: Geist (UI) · Instrument Serif italic (accent words) · Geist Mono.
+   ========================================================================== */
+
+@font-face { font-family: "Geist"; src: url("/vendor/fonts/geist-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("/vendor/fonts/geist-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Instrument Serif"; src: url("/vendor/fonts/instrument-serif-latin-400-italic.woff2") format("woff2"); font-style: italic; font-weight: 400; font-display: swap; }
+
+:root {
+  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #f4f3f0;
+  --ink: #111111;
+  --text: #18181b;
+  --text-2: #5d5d66;
+  --text-3: #9a9aa3;
+  --card: rgba(255, 255, 255, .62);
+  --card-solid: #ffffff;
+  --card-hi: rgba(255, 255, 255, .86);
+  --edge: rgba(255, 255, 255, .95);
+  --line: rgba(17, 17, 17, .07);
+  --line-strong: rgba(17, 17, 17, .13);
+  --field: rgba(255, 255, 255, .8);
+  --accent: #ee6b33;
+  --accent-soft: #fdeee6;
+  --on-ink: #ffffff;
+  --sheen: rgba(255, 255, 255, .75);
+
+  --success: #2f9a68; --info: #3d6ad6; --warning: #c4860f; --danger: #d4473a; --unknown: #8d8d96;
+
+  --shadow-sm: 0 1px 2px rgba(24, 20, 40, .05);
+  --shadow: 0 1px 2px rgba(24, 20, 40, .04), 0 18px 40px -24px rgba(40, 30, 80, .22);
+  --shadow-lg: 0 2px 6px rgba(24, 20, 40, .05), 0 40px 80px -30px rgba(40, 30, 80, .35);
+  --blur: blur(24px) saturate(140%);
+  --radius: 26px; --radius-md: 18px; --radius-sm: 12px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --spring: cubic-bezier(.3, 1.35, .5, 1);
+
+  --wash-1: #f6c7b2; --wash-2: #d7c7f4; --wash-3: #f3d9e6;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0e0e10; --ink: #f4f4f5; --text: #ececee; --text-2: #a1a1aa; --text-3: #6b6b74;
+  --card: rgba(255, 255, 255, .045); --card-solid: #18181b; --card-hi: rgba(255, 255, 255, .07);
+  --edge: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .07); --line-strong: rgba(255, 255, 255, .14);
+  --field: rgba(255, 255, 255, .05); --accent: #f47a43; --accent-soft: rgba(244, 122, 67, .16); --on-ink: #0e0e10;
+  --sheen: rgba(255, 255, 255, .07);
+  --success: #4cc28a; --info: #7aa0ff; --warning: #e7ad3c; --danger: #f2776b; --unknown: #8d8d96;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 50px -26px rgba(0, 0, 0, .9);
+  --shadow-lg: 0 40px 90px -30px rgba(0, 0, 0, .95);
+  --wash-1: #8a3c1c; --wash-2: #3b2f66; --wash-3: #5a2a3d;
+  color-scheme: dark;
+}
+
+/* -------------------------------------------------------------------------- base */
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 15px/1.55 var(--font); -webkit-font-smoothing: antialiased; overflow-x: hidden; letter-spacing: -.005em; }
+h1, h2, h3 { margin: 0 0 .3em; line-height: 1.12; letter-spacing: -.03em; font-weight: 500; color: var(--ink); }
+h1 { font-size: clamp(1.6rem, 2.3vw, 2.15rem); letter-spacing: -.045em; }
+h2 { font-size: 1.22rem; } h3 { font-size: 1.02rem; letter-spacing: -.02em; }
+p { margin: 0 0 .6em; }
+a { color: var(--text); text-underline-offset: 3px; }
+code { font-family: var(--mono); font-size: .82em; color: var(--text-2); }
+.serif { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.01em; color: var(--accent); }
+.mono { font-family: var(--mono); font-feature-settings: "tnum"; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
+.skip-link { position: absolute; left: -999px; top: 8px; background: var(--card-solid); padding: 8px 12px; z-index: 100; border-radius: 10px; }
+.skip-link:focus { left: 8px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+::selection { background: var(--accent-soft); }
+.muted { color: var(--text-2); } .small { font-size: .84rem; }
+.grow { flex: 1; min-width: 0; }
+.row { display: flex; align-items: center; } .row.space { justify-content: space-between; gap: 12px; }
+.row.gap { gap: 8px; } .wrap { flex-wrap: wrap; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.icon { flex: none; }
+.eyebrow { font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .16em; color: var(--accent); }
+.sec-title { display: block; font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: var(--text-3); margin: 6px 0 10px; }
+
+/* thin, quiet scrollbars inside panes */
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.scroll::-webkit-scrollbar { width: 8px; } .scroll::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+
+/* soft pastel wash. Drawn as soft gradients, still: a blurred, endlessly drifting layer under the frosted panels made
+   the GPU redo every panel's blur on every frame, even with nothing happening on screen. */
+.ambient { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; background: var(--bg); contain: strict; }
+.ambient i { position: absolute; border-radius: 50%; }
+.ambient i:nth-child(1) { width: 96vw; height: 92vh; left: -26vw; bottom: -42vh; background: radial-gradient(closest-side, var(--wash-1), transparent); opacity: .55; }
+.ambient i:nth-child(2) { width: 94vw; height: 96vh; right: -28vw; bottom: -44vh; background: radial-gradient(closest-side, var(--wash-2), transparent); opacity: .6; }
+.ambient i:nth-child(3) { width: 76vw; height: 76vh; right: -12vw; top: -40vh; background: radial-gradient(closest-side, var(--wash-3), transparent); opacity: .35; }
+:root[data-theme="dark"] .ambient i { opacity: .26; }
+@keyframes drift { to { transform: translate(4vw, -3vh) scale(1.08); } }
+
