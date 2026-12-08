@@ -362,7 +362,7 @@ def _failed(keys: list[str]) -> None:
 
 _PUBLIC = {"/login", "/login.html", "/js/login.js", "/signup", "/signup.html", "/js/signup.js", "/styles.css", "/favicon.ico",
            "/healthz", "/api/auth/login", "/api/auth/signup", "/api/auth/me", "/sw.js", "/service-worker.js"}
-_PUBLIC_PREFIX = ("/assets/", "/vendor/fonts/")
+_PUBLIC_PREFIX = ("/assets/", "/vendor/fonts/", "/styles/")   # styles/: the parts styles.css imports
 _SECURITY_HEADERS = [(b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
                      (b"referrer-policy", b"same-origin"), (b"cross-origin-opener-policy", b"same-origin"),
                      (b"cross-origin-resource-policy", b"same-origin"),
