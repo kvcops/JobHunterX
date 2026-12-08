@@ -31,6 +31,7 @@ from jobhunterx.domain.match import MatchAssessment
 Kind = Literal["apply_now", "referral_first", "build_proof", "follow_up", "prep_interview", "skip"]
 
 FRESH_HOURS = 72
+STALE_DAYS = 45          # most roles are filled or shortlisted by then; only a verified-open employer post is worth a referral
 FOLLOW_UP_FIRST_DAYS = 7        # first follow-up a week after applying
 FOLLOW_UP_SPACING_DAYS = 5      # the second at least 5 days after the first (research: day 5-7)
 MAX_FOLLOW_UPS = 2              # a third hurts more than it helps
@@ -195,6 +196,10 @@ def decide(posting: JobPosting, match: Optional[MatchAssessment], profile=None, 
         return NextAction(kind="apply_now", label="Register on the official portal", urgency=40, due_at=due,
                           reason=f"Safety net: {posting.company} hires freshers in volume through national tests and "
                                  "drives — register on its official portal; the test date matters more than this post.")
+
+    if age_h is not None and age_h >= STALE_DAYS * 24 and not (first_party and posting.validation.status == "active"):
+        return _skip(f"Posted {age_h / 24:.0f} days ago and not confirmed open on the employer's own site — it is probably "
+                     "filled. Spend the time on a fresh post instead.", "Skip — probably filled")
 
     if band in ("direct", "stretch"):
         exp = match.experience

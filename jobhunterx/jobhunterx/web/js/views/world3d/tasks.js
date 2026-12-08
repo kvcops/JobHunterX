@@ -1,5 +1,5 @@
 // Office stage 10: tasks (small steps of a scene), fresh lines, speech, and the agents themselves.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 import { SIT_FWD, WALK_SPEED, RUN_SPEED, SNEAK_SPEED, STATIONS, V, pick } from './constants.js';
 
 export function buildTasks(office) {

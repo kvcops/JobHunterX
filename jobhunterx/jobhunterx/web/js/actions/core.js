@@ -91,7 +91,9 @@ export function reconcileListMembership(job) {
   setState((s) => {
     const list = s.list;
     if (list.status !== 'ready' && list.status !== 'loading') return s;
-    const inRunScope = list.scope !== 'run' || job.run_id === list.runId;
+    // A job already shown in a run's list stays there when a newer search finds it again (its run_id moves on, but
+    // it still belongs to that run: the server keeps every run a job was found in).
+    const inRunScope = list.scope !== 'run' || job.run_id === list.runId || list.ids.includes(job.id);
     const should = inRunScope && matchesList(job, list);
     const has = list.ids.includes(job.id);
     if (should === has) {

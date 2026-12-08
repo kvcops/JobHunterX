@@ -1,5 +1,5 @@
 // Office constants (robot model, seat heights, walking speeds), the nine stations, small math / text helpers.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 
 export const ROBOT_URL = '/assets/models/robot.glb';
 export const ROBOT_HEIGHT = 2.35;

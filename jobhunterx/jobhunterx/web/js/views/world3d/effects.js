@@ -1,5 +1,5 @@
 // Office stage 5: moving effects — paper piles, flying papers, result cards, paper planes, confetti, music notes.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 import { hsl, V, rand } from './constants.js';
 
 export function buildEffects(office) {

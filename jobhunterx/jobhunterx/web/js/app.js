@@ -15,15 +15,26 @@ import { PeoplePicker, ProfileSwitcher } from './views/people.js';
 import { TrackerView, BrowserView, InterventionsView, SettingsView } from './views/other.js';
 import { UsersView } from './views/users.js';
 import { AdminStart, AdminUsers } from './views/adminstart.js';
+import { TodayView } from './views/today.js';
+import { ReferralsView } from './views/referrals.js';
+import { CoachView } from './views/coach.js';
+import { InterviewView } from './views/interview.js';
+import { MarketView } from './views/market.js';
 
 // Ordered the way the work flows: who you are → what fits → what you send → where it stands.
 const NAV_GROUPS = [
   { label: 'Workflow', items: [
+    { page: 'today', label: 'Today', icon: 'bolt' },                 // the daily home: what to do next
     { page: 'profile', label: 'Profile', icon: 'user', step: 1 },
     { page: 'discover', label: 'Discover', icon: 'search', step: 2 },
     { page: 'companies', label: 'Companies', icon: 'layers' },
+    { page: 'referrals', label: 'Referrals', icon: 'users' },
     { page: 'documents', label: 'Documents', icon: 'doc', step: 3 },
     { page: 'tracker', label: 'Tracker', icon: 'board', step: 4 },
+  ] },
+  { label: 'Grow', items: [
+    { page: 'coach', label: 'Proof of work', icon: 'spark' },
+    { page: 'market', label: 'Market', icon: 'chart' },
   ] },
   { label: 'Automation', items: [
     { page: 'browser', label: 'Auto-apply', icon: 'globe' },
@@ -35,6 +46,7 @@ const NAV_GROUPS = [
 const VIEWS = {
   discover: DiscoverView, companies: CompaniesView, profile: ProfileView, documents: DocumentsView, tracker: TrackerView,
   browser: BrowserView, interventions: InterventionsView, settings: SettingsView, users: UsersView,
+  today: TodayView, referrals: ReferralsView, coach: CoachView, interview: InterviewView, market: MarketView,
 };
 
 function Ambient() {
@@ -140,7 +152,7 @@ function AppShell() {
     <${Sidebar} />
     <main id="main" class="main" tabindex="-1">
       <${MobileTop} />
-      <${View} key=${page} />
+      <${View} key=${page + (page === 'interview' ? (route.jobId || '') : '')} jobId=${page === 'interview' ? route.jobId : undefined} />
     </main>
     ${activity ? html`<div class="activity-line" aria-live="polite" key=${activity.id}>${activity.message}</div>` : null}
   </div>`;

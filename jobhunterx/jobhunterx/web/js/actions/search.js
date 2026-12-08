@@ -27,7 +27,9 @@ export async function startSearch(req) {
   try {
     const { run } = await api.startSearch(req);
     setSlice('search', { starting: false, activeRunId: run.id, run, streamedIds: [], feed: { runId: run.id, items: run.activity || [] } });
-    setList({ scope: 'run', runId: run.id });
+    // Keep showing every job you already have: a new search ADDS to the list (new ones are marked as they stream in).
+    // Switching to "latest search only" here made all earlier results look deleted until the run found something.
+    if (getState().list.scope === 'run') setList({ scope: 'all' });
     activity(`Search started (${run.id.slice(0, 8)})`, 'info', 'search');
   } catch (err) {
     setSlice('search', { starting: false, startError: errorText(err) });

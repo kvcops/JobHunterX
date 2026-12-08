@@ -1,5 +1,5 @@
 // Office stage 2: the building — slab, floors, walls, glass, room plates, light pools, rug, plants.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 
 export function buildBuilding(office) {
   const { scene, owned, M, P, box, rbox, cyl, sphere, put, canvasTex } = office;

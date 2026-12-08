@@ -128,7 +128,7 @@ textarea.input { resize: vertical; line-height: 1.6; min-height: 92px; }
 .chip-row, .skill-cloud, .skill-evidence { display: flex; flex-wrap: wrap; gap: 7px; }
 .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; font-size: .71rem; font-weight: 500; white-space: nowrap; border: 1px solid transparent; }
 .tone-success { --t: var(--success); } .tone-info { --t: var(--info); } .tone-warning { --t: var(--warning); } .tone-danger { --t: var(--danger); }
-.tone-neutral, .tone-unknown { --t: var(--unknown); } .tone-ink { --t: var(--ink); }
+.tone-neutral, .tone-unknown { --t: var(--unknown); } .tone-ink { --t: var(--ink); } .tone-accent { --t: var(--accent); }
 .badge[class*="tone-"] { color: var(--t); background: color-mix(in srgb, var(--t) 10%, transparent); }
 .badge[class*="tone-"]::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--t); }
 .tone-text-success { color: var(--success); } .tone-text-warning { color: var(--warning); } .tone-text-info { color: var(--info); } .tone-text-unknown { color: var(--unknown); }

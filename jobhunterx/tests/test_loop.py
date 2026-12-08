@@ -377,3 +377,12 @@ def test_loop_data_is_scoped_to_the_open_profile(client):
     assert client.post("/api/applications/p1/followup").status_code == 404
     assert client.post("/api/inbox/apply", json={"job_id": "p1", "kind": "reply"}).status_code == 404
     assert client.get("/api/today").json()["items"] == []
+
+
+
+def test_a_months_old_posting_is_skipped_unless_the_employer_site_confirms_it_open():
+    old = posting(hours=24 * 200, src="linkedin", first_party=False, url="https://www.linkedin.com/jobs/view/9")
+    a = na.decide(old, match(), None, None, NOW)
+    assert a.kind == "skip" and "probably filled" in a.label and "200 days" in a.reason
+    still_open = posting(hours=24 * 200)                          # employer's own board, checked active
+    assert na.decide(still_open, match(), None, None, NOW).kind == "referral_first"

@@ -1,6 +1,6 @@
 // Office stage 8: the robot model, its styling per agent (colours, visor face) and gear.
-import * as THREE from '../../../vendor/three.module.min.js';
-import { GLTFLoader } from '../../../vendor/three-addons/GLTFLoader.js';
+import { THREE } from './three.js';
+import { GLTFLoader } from './three.js';
 import { ROBOT_URL, ROBOT_HEIGHT, hsl, V3 } from './constants.js';
 import { loadSaved } from './memory.js';
 

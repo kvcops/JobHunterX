@@ -13,6 +13,8 @@ import {
   COMPANY_VERDICT_LABEL, COMPANY_VERDICT_TONE, COMPETITION_LABEL, EARLY_CAREER_LABEL,
 } from '../lib/format.js';
 import { genKey } from '../state/domain.js';
+import { NextActionPanel } from '../components/next_action.js';
+import { InterviewPrepButton } from './interview.js';
 
 function ReachSection({ reach }) {
   if (!reach) return null;
@@ -336,10 +338,14 @@ export function JobDetail({ jobId, onClose }) {
           onChange=${(v) => setTracking(jobId, v)} options=${tracking.map((t) => [t, TRACKING_LABEL[t] || humanize(t)])} />
         <${Button} size="sm" icon="refresh" busy=${!!pending.verify[jobId]} onClick=${() => verifyJob(jobId)}>Re-verify</${Button}>
         <${Button} size="sm" icon="bolt" busy=${!!pending.rescore[jobId]} onClick=${() => rescoreJob(jobId)}>Re-score</${Button}>
+        <${InterviewPrepButton} jobId=${jobId} />
         ${job.needs_account
           ? html`<span class="chip chip-warn" title="This site makes you sign in or create an account before applying — the agent can't do that">Sign-in needed</span>`
           : html`<${Button} size="sm" icon="globe" busy=${!!pending.apply[jobId]} onClick=${() => autoApply(jobId)}>Auto-apply</${Button}>`}
       </div>
+      <${NextActionPanel} job=${job}
+        onApply=${() => (job.needs_account ? window.open(apply || job.apply_url, '_blank', 'noopener') : autoApply(jobId))}
+        onChanged=${() => loadDetail(jobId, { silent: true })} />
       ${job.needs_account ? html`<${Notice} tone="info">This site makes you sign in or create an account before applying, so auto-apply is off for it.
         Make your resume, CV and cover letter in <b>Application kit</b>, then apply on their site.</${Notice}>` : null}
       ${job.match_stale ? html`<${Notice} tone="warning">Your profile changed since this job was scored.

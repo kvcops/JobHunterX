@@ -1,6 +1,6 @@
 // Office stage 7: bake — merge static meshes that share a material.
-import * as THREE from '../../../vendor/three.module.min.js';
-import { mergeGeometries } from '../../../vendor/three-addons/BufferGeometryUtils.js';
+import { THREE } from './three.js';
+import { mergeGeometries } from './three.js';
 
 export function bakeOffice(office) {
   const { scene, owned } = office;

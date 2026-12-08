@@ -1,5 +1,5 @@
 // Office stage 15: live boards (real numbers only) and the light / dark theme.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 
 export function buildBoards(office) {
   const {

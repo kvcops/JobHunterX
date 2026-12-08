@@ -1,5 +1,5 @@
 // Office stage 14: breaks and games (chai, naps, arcade, swing, duels, tag), meetings, the party, and the director.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 import { SIT_FWD, V, pick, rand, clamp } from './constants.js';
 
 export function buildActivities(office) {

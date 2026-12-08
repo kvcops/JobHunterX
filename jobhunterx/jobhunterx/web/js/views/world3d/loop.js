@@ -1,5 +1,5 @@
 // Office stage 17: the main loop — animation, effects, camera, adaptive quality; starts rendering.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 import { ROBOT_HEIGHT, SIT_DROP, SIT_FWD, STRIDE, MIN_GAP, STATIONS, V, clamp } from './constants.js';
 import { writeSaved } from './memory.js';
 

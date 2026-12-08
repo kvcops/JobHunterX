@@ -35,9 +35,7 @@ function resetPersonState() {
 async function loadSessionData() {
   await Promise.all([loadProfile(), loadCurrentRun()]);
   decidePhase();
-  const run = getState().search.run;
-  if (run && ['queued', 'running'].includes(run.status)) setSlice('list', { scope: 'run', runId: run.id });
-  loadList();
+  loadList();   // always every job you have; a running search adds to it (see actions/search.js)
   loadDocuments();
   loadInterventions();            // the nav badge counts this profile's own, right after a switch
   loadApplySession();

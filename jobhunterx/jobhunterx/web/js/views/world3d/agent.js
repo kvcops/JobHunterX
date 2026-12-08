@@ -1,6 +1,6 @@
 // Office stage 9: the Agent class — one robot: animation, mood, face, memory, task queue, sitting.
-import * as THREE from '../../../vendor/three.module.min.js';
-import * as SkeletonUtils from '../../../vendor/three-addons/SkeletonUtils.js';
+import { THREE } from './three.js';
+import { SkeletonUtils } from './three.js';
 import { SIT_DROP, SIT_FWD, SEAT_H, hsl, V, rand, clamp, exprName } from './constants.js';
 import { drawFace } from './face.js';
 

@@ -1,5 +1,5 @@
 // Office stage 3: the nine work stations and their props.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 import { SEAT_H, STATIONS, hsl } from './constants.js';
 
 export function buildStations(office) {

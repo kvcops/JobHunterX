@@ -1,5 +1,5 @@
 // Office stage 4: pantry, server room, meeting room, game room, garden.
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 import { SEAT_H, STOOL_H, BENCH_H, hsl, V } from './constants.js';
 
 export function buildRooms(office) {

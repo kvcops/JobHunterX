@@ -1,5 +1,5 @@
 // Office stage 16: camera views and pointer input (orbit, zoom, hover, select).
-import * as THREE from '../../../vendor/three.module.min.js';
+import { THREE } from './three.js';
 import { V } from './constants.js';
 
 export function buildCamera(office) {

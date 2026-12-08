@@ -10,11 +10,12 @@ import {
   VERDICT_LABEL, VALIDATION_LABEL, VALIDATION_TONE, WORK_MODES, WORK_MODE_LABEL, relTime, fmtSalary, experienceText, EXPERIENCE_TONE, plural, REACH_SHORT, REACH_TONE, COMPANY_VERDICT_TONE,
 } from '../../lib/format.js';
 import { ACTIVE } from './run_status.js';
+import { NextActionBadge } from '../../components/next_action.js';
 
 // ---------------------------------------------------------------------------- job list
 const openJob = (id) => navigate(`#/discover/job/${encodeURIComponent(id)}`);
 
-function JobCardView({ job, onOpen = openJob, selected, index = 0, fresh }) {
+function JobCardView({ job, onOpen = openJob, selected, index = 0, fresh, isNew }) {
   const pendingSave = useStore((s) => !!s.pending.save[job.id]);
   const m = job.match;
   const r = job.reach;
@@ -35,6 +36,8 @@ function JobCardView({ job, onOpen = openJob, selected, index = 0, fresh }) {
       </div>
       ${m && m.headline ? html`<p class="job-headline">${m.headline}</p>` : null}
       <div class="job-facts">
+        ${isNew ? html`<${Badge} tone="accent">New this search</${Badge}>` : null}
+        <${NextActionBadge} action=${job.next_action} />
         ${m ? html`<${Badge} tone=${VERDICT_TONE[m.verdict]}>${VERDICT_LABEL[m.verdict]}</${Badge}>` : html`<${Badge}>Not scored</${Badge}>`}
         <${Badge} tone=${VALIDATION_TONE[job.validation.status]}>${VALIDATION_LABEL[job.validation.status]}</${Badge}>
         ${job.match_stale ? html`<${Badge} tone="warning">Profile changed</${Badge}>` : null}
@@ -118,13 +121,14 @@ export function JobList() {
   const jobs = list.ids.map((id) => byId[id]).filter(Boolean);
   const runActive = run && ACTIVE.has(run.status);
   const recent = new Set(streamed.slice(-3));
+  const streamedSet = new Set(streamed);       // every job this search added, marked on its card
   const total = counts[list.view];
   return html`<div class="results" aria-label="Jobs">
     <${Tabs} label="Job views" tabs=${tabs} value=${list.view} onChange=${(v) => setList({ view: v })} size="sm" />
     <${Filters} />
     <${VirtualList} className="job-list" aria-busy=${list.status === 'loading' ? 'true' : 'false'}
       items=${jobs} itemKey=${(j) => j.id} estimate=${190} gap=${10} onNearEnd=${loadMoreList}
-      renderItem=${(j) => html`<${JobCard} job=${j} selected=${route.jobId === j.id} fresh=${!!(runActive && recent.has(j.id))} />`}
+      renderItem=${(j) => html`<${JobCard} job=${j} selected=${route.jobId === j.id} fresh=${!!(runActive && recent.has(j.id))} isNew=${streamedSet.has(j.id)} />`}
       before=${html`
         ${list.status === 'error' ? html`<${ErrorBox} message=${list.error} onRetry=${loadList} />` : null}
         ${list.status === 'loading' && !jobs.length ? html`<${Skeleton} rows=${5} />` : null}

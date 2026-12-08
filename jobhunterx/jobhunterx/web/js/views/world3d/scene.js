@@ -1,7 +1,7 @@
 // Office stage 1: renderer, scene, shared materials and mesh helpers, light, canvas textures.
-import * as THREE from '../../../vendor/three.module.min.js';
-import { RoomEnvironment } from '../../../vendor/three-addons/environments/RoomEnvironment.js';
-import { RoundedBoxGeometry } from '../../../vendor/three-addons/geometries/RoundedBoxGeometry.js';
+import { THREE } from './three.js';
+import { RoomEnvironment } from './three.js';
+import { RoundedBoxGeometry } from './three.js';
 
 export function buildScene(office) {
   const { container } = office;
