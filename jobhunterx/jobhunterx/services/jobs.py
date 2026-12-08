@@ -94,7 +94,18 @@ def _summary(p: JobPosting, m: Optional[MatchAssessment], row: dict, current_has
         "pipeline_status": row.get("status") or "discovered",
         "documents": {"resume": docs.get("resume"), "cover_letter": docs.get("cover_letter")},
         "outcome": _outcome(row),
+        "next_action": _next_action(p, m, row),
     }
+
+
+def _next_action(p: JobPosting, m: Optional[MatchAssessment], row: dict) -> Optional[dict]:
+    """What to do about this job now (intelligence/next_action.py) — deterministic, no AI call."""
+    from jobhunterx.intelligence import next_action
+    try:
+        return next_action.as_dict(next_action.decide(p, m, None, _outcome(row),
+                                                      tracking_status=row.get("tracking_status") or ""))
+    except Exception:          # a malformed old row must never break the list
+        return None
 
 
 def _outcome(row: dict) -> Optional[dict]:

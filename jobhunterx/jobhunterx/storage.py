@@ -63,9 +63,24 @@ CREATE TABLE IF NOT EXISTS company_monitors (
     status TEXT NOT NULL, data_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_company_monitors_person ON company_monitors(person_id);
+CREATE TABLE IF NOT EXISTS referral_contacts (
+    id TEXT PRIMARY KEY, person_id TEXT, name TEXT NOT NULL, company TEXT NOT NULL DEFAULT '',
+    company_key TEXT NOT NULL DEFAULT '', relation TEXT NOT NULL DEFAULT 'other', linkedin_url TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '', position TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual', connected_on TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_referral_contacts_person ON referral_contacts(person_id, company_key);
+CREATE TABLE IF NOT EXISTS referral_asks (
+    id TEXT PRIMARY KEY, person_id TEXT, contact_id TEXT NOT NULL, job_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'to_ask', asked_at TEXT, follow_ups INTEGER NOT NULL DEFAULT 0, last_follow_up_at TEXT,
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE(person_id, contact_id, job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_referral_asks_person ON referral_asks(person_id, status);
 """
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5          # v5: referral contacts and asks (services/referrals.py)
 # Tables whose rows belong to one person (a "profile" in the UI). Every query on them is scoped.
 _PERSON_TABLES = ("profiles", "jobs", "documents", "search_runs")
 
@@ -316,7 +331,8 @@ async def delete_person(pid: str) -> None:
     for jid in ids:
         await legacy.delete_job(jid)
     async with _conn() as db:
-        for table in ("profiles", "documents", "search_runs", "apply_sessions", "company_monitors"):
+        for table in ("profiles", "documents", "search_runs", "apply_sessions", "company_monitors",
+                      "referral_contacts", "referral_asks"):
             await db.execute(f"DELETE FROM {table} WHERE person_id = ?", (pid,))
         await db.execute("DELETE FROM people WHERE id = ?", (pid,))
         await db.commit()
@@ -471,7 +487,7 @@ async def list_rows(where: str = "", params: tuple = (), order: str = "fit_score
                     offset: int = 0) -> list[dict]:
     sql = "SELECT id, company, role, location, apply_url, status, posting_json, match_json, run_id, saved_at, " \
           "tracking_status, verdict, fit_score, reach_score, profile_hash, validation_status, created_at, updated_at, " \
-          "(tailored_pdf IS NOT NULL) AS has_legacy_pdf, (connect_json IS NOT NULL) AS has_kit FROM jobs"
+          "outcome_json, (tailored_pdf IS NOT NULL) AS has_legacy_pdf, (connect_json IS NOT NULL) AS has_kit FROM jobs"
     where, params = _scope(where, params)
     sql += f" WHERE {where}"
     sql += f" ORDER BY {order}, id LIMIT ? OFFSET ?"          # id: a stable order, so pages never overlap or skip

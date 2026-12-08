@@ -1,0 +1,51 @@
+/* Daily loop: next-action chips/panels, Today view, Referrals view. Uses the design tokens from /styles.css.
+   Link after styles.css in index.html: <link rel="stylesheet" href="/css/loop.css" /> */
+
+/* next action */
+.na-badge { display: inline-flex; }
+.na-due { opacity: .8; font-weight: 400; }
+.na-panel { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-md);
+  border: 1px solid var(--line); background: var(--card-solid); }
+.na-panel.na-apply_now { border-color: color-mix(in srgb, var(--success) 35%, var(--line)); }
+.na-panel.na-build_proof { border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); }
+.na-icon { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; flex: none;
+  background: var(--card-hi); border: 1px solid var(--line); color: var(--text-2); }
+.na-title, .today-title { font-weight: 500; color: var(--ink); }
+.na-reason, .today-reason { margin: 2px 0 0; }
+.na-contacts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.na-draft summary { cursor: pointer; }
+.na-pre { white-space: pre-wrap; word-break: break-word; font: inherit; font-size: .84rem; margin: 4px 0 8px; padding: 10px 12px;
+  border-radius: 12px; background: var(--card-hi); border: 1px solid var(--line); }
+.na-paths, .na-followup { gap: 10px; }
+
+/* Today */
+.today { max-width: 920px; }
+.today-queue { gap: 12px; }
+.today-card { padding: 16px 18px; }
+.today-card .today-actions { margin-top: 10px; }
+.today-card .na-panel { margin-top: 12px; }
+.today-card.today-apply_now { border-left: 3px solid var(--success); }
+.today-card.today-follow_up, .today-card.today-referral_ask { border-left: 3px solid var(--info); }
+.today-card.today-prep_interview { border-left: 3px solid var(--accent); }
+.today-inbox { display: flex; flex-direction: column; gap: 10px; }
+.today-inbox textarea.input { min-height: 110px; resize: vertical; }
+.today-candidates label { cursor: pointer; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); }
+.today-inbox select.input-sm { width: auto; }
+
+/* Referrals */
+.ref-form .input-sm { width: auto; min-width: 140px; flex: 1 1 160px; }
+.ref-search { max-width: 280px; }
+.ref-table-wrap { overflow-x: auto; }
+.ref-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.ref-table th { text-align: left; font-weight: 500; font-size: .74rem; color: var(--text-2); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.ref-table td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.ref-notes { max-width: 260px; }
+.ref-actions { white-space: nowrap; }
+.ref-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.ref-col { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ref-ask { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+
+@media (max-width: 640px) {
+  .today-card, .ref-ask { padding: 12px; }
+  .ref-search { max-width: none; }
+}
