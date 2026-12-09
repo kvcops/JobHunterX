@@ -36,8 +36,8 @@ function JobCardView({ job, onOpen = openJob, selected, index = 0, fresh, isNew 
       </div>
       ${m && m.headline ? html`<p class="job-headline">${m.headline}</p>` : null}
       <div class="job-facts">
-        ${isNew ? html`<${Badge} tone="accent">New this search</${Badge}>` : null}
         <${NextActionBadge} action=${job.next_action} />
+        ${isNew ? html`<${Badge} tone="accent">New this search</${Badge}>` : null}
         ${m ? html`<${Badge} tone=${VERDICT_TONE[m.verdict]}>${VERDICT_LABEL[m.verdict]}</${Badge}>` : html`<${Badge}>Not scored</${Badge}>`}
         <${Badge} tone=${VALIDATION_TONE[job.validation.status]}>${VALIDATION_LABEL[job.validation.status]}</${Badge}>
         ${job.match_stale ? html`<${Badge} tone="warning">Profile changed</${Badge}>` : null}
@@ -124,8 +124,10 @@ export function JobList() {
   const streamedSet = new Set(streamed);       // every job this search added, marked on its card
   const total = counts[list.view];
   return html`<div class="results" aria-label="Jobs">
-    <${Tabs} label="Job views" tabs=${tabs} value=${list.view} onChange=${(v) => setList({ view: v })} size="sm" />
-    <${Filters} />
+    <div class="results-head">
+      <${Tabs} label="Job views" tabs=${tabs} value=${list.view} onChange=${(v) => setList({ view: v })} size="sm" />
+      <${Filters} />
+    </div>
     <${VirtualList} className="job-list" aria-busy=${list.status === 'loading' ? 'true' : 'false'}
       items=${jobs} itemKey=${(j) => j.id} estimate=${190} gap=${10} onNearEnd=${loadMoreList}
       renderItem=${(j) => html`<${JobCard} job=${j} selected=${route.jobId === j.id} fresh=${!!(runActive && recent.has(j.id))} isNew=${streamedSet.has(j.id)} />`}

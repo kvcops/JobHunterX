@@ -2,7 +2,7 @@
 // how many postings it comes from, and groups that are too small are hidden instead of shown.
 import { html, useEffect, useState } from '../lib/preact.js';
 import { growthApi, lpa, pct } from '../lib/api_growth.js';
-import { Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton } from '../components/ui.js';
+import { Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton, Icon } from '../components/ui.js';
 
 function NotEnough({ minN, what }) {
   return html`<p class="muted small gr-nodata">Not enough data${what ? ` for ${what}` : ''} yet (needs at least ${minN} postings that state it).</p>`;
@@ -45,10 +45,11 @@ export function MarketView() {
   return html`<div class="view view-growth">
     <${PageHead} title=${html`Market <span class="serif">insights</span>`}
       sub="What pays, which skills are asked for and who is hiring at your level — counted from the jobs your searches found. Sample sizes are shown everywhere." />
-    <div class="growth-scroll stack">
+    <div class="page-scroll"><div class="page-stack">
       ${err ? html`<${ErrorBox} message=${err} onRetry=${load} />` : null}
       ${!m && !err ? html`<${Skeleton} card lines=${6} />` : null}
-      ${m && m.status === 'no_jobs' ? html`<${EmptyState} icon="search" title="No jobs stored yet">Run a few searches; these numbers come only from postings the app has read.</${EmptyState}>` : null}
+      ${m && m.status === 'no_jobs' ? html`<${EmptyState} icon="search" title="No jobs stored yet"
+        action=${html`<a class="btn btn-primary" href="#/discover">Run a search <${Icon} name="arrow" size=${16} /></a>`}>Run a few searches; these numbers come only from postings the app has read.</${EmptyState}>` : null}
       ${m && m.status !== 'no_jobs' ? html`
         <${Notice} tone="info">${m.jobs_total} stored postings · ${m.jobs_with_salary} state a salary in rupees. Salaries are the middle of each stated range, in lakhs per year (LPA). Your titles: ${(m.your_title_families || []).join(', ') || 'not set'}.</${Notice}>
         <div class="gr-grid">
@@ -86,6 +87,6 @@ export function MarketView() {
           <tbody>${m.watchlist_early_career.map((c) => html`<tr key=${c.company}><td>${c.company} ${c.hires_early_career === 'yes' ? html`<${Badge} tone="success">hires 1–3 yr</${Badge}>` : null}</td>
             <td class="small">${(c.role_titles_seen || []).join(', ')}</td><td class="small">${c.pay_signal}</td><td class="small">${c.dsa_heavy_interviews}</td></tr>`)}</tbody></table></div></div>` : null}
       ` : null}
-    </div>
+    </div></div>
   </div>`;
 }

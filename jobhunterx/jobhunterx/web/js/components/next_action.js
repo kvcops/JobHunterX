@@ -134,7 +134,8 @@ export function NextActionPanel({ job, onApply, onChanged }) {
     <div class="row gap">
       <span class="na-icon"><${Icon} name=${ACTION_ICON[a.kind] || 'info'} size=${16} /></span>
       <div class="grow">
-        <div class="na-title">Next step: ${a.label}${a.due_at ? html`<span class="muted small"> · ${dueText(a.due_at)}</span>` : null}</div>
+        <span class="na-eyebrow">Your next step</span>
+        <div class="na-title">${a.label}${a.due_at ? html`<span class="muted small"> · ${dueText(a.due_at)}</span>` : null}</div>
         <p class="small muted na-reason">${a.reason}</p>
       </div>
     </div>

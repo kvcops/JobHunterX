@@ -16,9 +16,16 @@ export function setMotion(motion) {
 /** Run a state change inside a View Transition when the browser supports it (pure enhancement). */
 export function withTransition(apply) {
   if (!document.startViewTransition || prefersReducedMotion() || document.hidden) { apply(); return; }
+  // A change made while a transition runs (e.g. the hash update right after leaving onboarding) joins it
+  // instead of starting a second one, which would cancel the first.
+  if (activeTransition) { apply(); return; }
   // Preact renders on a microtask after the store changes; resolve after it so the new DOM is captured.
-  document.startViewTransition(() => { apply(); return new Promise((r) => setTimeout(r, 0)); });
+  const t = document.startViewTransition(() => { apply(); return new Promise((r) => setTimeout(r, 0)); });
+  activeTransition = t;
+  t.ready.catch(() => { /* skipped transitions are fine: the state change was still applied */ });
+  t.finished.catch(() => {}).finally(() => { if (activeTransition === t) activeTransition = null; });
 }
+let activeTransition = null;
 
 // ---------------------------------------------------------------------------
 // Toasts, confirm, activity

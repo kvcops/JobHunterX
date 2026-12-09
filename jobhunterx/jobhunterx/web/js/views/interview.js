@@ -2,7 +2,7 @@
 // the company's interview format (only from researched data), a 5-day plan, and mock practice with AI feedback.
 import { html, useEffect, useState } from '../lib/preact.js';
 import { growthApi, jobIdFromHash } from '../lib/api_growth.js';
-import { Button, Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton } from '../components/ui.js';
+import { Button, Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton, Icon } from '../components/ui.js';
 
 /** For the job detail page: opens interview prep for this job. */
 export function InterviewPrepButton({ jobId }) {
@@ -83,7 +83,8 @@ export function InterviewView({ jobId: jobIdProp } = {}) {
   const pick = (q) => { setQuestion(q); const el = document.getElementById('gr-practice'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const addAttempt = () => load();
 
-  if (!jobId) return html`<div class="view view-growth"><${EmptyState} icon="info" title="No job chosen">Open a job and press “Prepare for the interview”.</${EmptyState}></div>`;
+  if (!jobId) return html`<div class="view view-growth"><${EmptyState} icon="info" title="No job chosen"
+    action=${html`<a class="btn btn-primary" href="#/discover">Pick a job <${Icon} name="arrow" size=${16} /></a>`}>Open a job and press “Prepare for the interview”.</${EmptyState}></div>`;
   const pack = hist && hist.pack;
   const job = (hist && hist.job) || {};
   return html`<div class="view view-growth">
@@ -91,11 +92,12 @@ export function InterviewView({ jobId: jobIdProp } = {}) {
       sub=${job.title ? `${job.title} · ${job.company}` : 'Loading the job…'}
       actions=${hist ? html`<${Button} variant=${pack ? 'secondary' : 'primary'} icon="refresh" busy=${busy} onClick=${() => makePack(!!pack)}>
         ${busy ? 'Writing…' : pack ? 'Write a fresh pack' : 'Build my prep pack'}</${Button}>` : null} />
-    <div class="growth-scroll stack">
+    <div class="page-scroll"><div class="page-stack">
       ${err ? html`<${ErrorBox} message=${err} onRetry=${load} />` : null}
       ${!hist && !err ? html`<${Skeleton} card lines=${6} />` : null}
       ${hist ? html`<${FormatCard} f=${hist.company_format} />` : null}
-      ${hist && !pack ? html`<${EmptyState} icon="doc" title="No prep pack yet">Likely questions from this job's skills, questions about your own resume, and a 5-day plan.</${EmptyState}>` : null}
+      ${hist && !pack ? html`<${EmptyState} icon="doc" title="No prep pack yet"
+        action=${html`<${Button} variant="primary" icon="spark" busy=${busy} onClick=${() => makePack(false)}>Build my prep pack</${Button}>`}>Likely questions from this job's skills, questions about your own resume, and a 5-day plan.</${EmptyState}>` : null}
       ${hist && hist.pack_outdated ? html`<${Notice} tone="warning">Your profile changed since this pack was written. Write a fresh pack to match it.</${Notice}>` : null}
       ${pack && (pack.notes || []).length ? html`<${Notice} tone="info">${pack.notes.join(' ')}</${Notice}>` : null}
       ${pack ? html`
@@ -120,6 +122,6 @@ export function InterviewView({ jobId: jobIdProp } = {}) {
             <${Badge} tone=${SCORE_TONE[a.score] || 'neutral'}>${a.score}/5</${Badge}> <span>${a.question}</span>
             <button type="button" class="link-btn small" onClick=${() => pick(a.question)}>Retry</button></li>`)}</ul></div>
       </div>` : null}
-    </div>
+    </div></div>
   </div>`;
 }

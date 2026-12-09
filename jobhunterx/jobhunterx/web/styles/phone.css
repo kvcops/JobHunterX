@@ -178,3 +178,49 @@
 .pay-note { margin: 0; }
 .pay-note code { font-size: .9em; color: var(--ink); }
 
+
+/* -------------------------------------------------------------------------- phone tab bar + "More" sheet
+   Five fixed tabs (the daily pages and More) instead of a sideways-scrolling strip that hid half the pages. */
+@media (max-width: 900px) {
+  .sidebar { display: none; }
+  .page-scroll { flex: none; overflow: visible; margin: 0; padding: 0 0 var(--sp-4); }
+  .tabbar { display: block; position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 45; }
+  .tabbar-list { list-style: none; margin: 0; padding: 6px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px;
+    border-radius: 22px; background: color-mix(in srgb, var(--card-solid) 97%, transparent); border: 1px solid var(--edge); box-shadow: var(--shadow-lg);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
+  .tabbar-item { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: 50px;
+    padding: 4px 2px; border: 0; border-radius: 16px; background: none; color: var(--text-2); font: inherit; font-size: .66rem; font-weight: 500;
+    text-decoration: none; cursor: pointer; transition: background .2s, color .2s; }
+  .tabbar-item.active { color: var(--ink); background: var(--accent-soft); }
+  .tabbar-item.active .icon { color: var(--accent); }
+  .tabbar-item:focus-visible { outline-offset: -2px; border-radius: 16px; }
+  .tabbar-lbl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tabbar .dot { position: absolute; top: 7px; right: calc(50% - 17px); width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .tabbar .tabbar-item > .nav-count { position: absolute; top: 3px; right: calc(50% - 22px); font-size: .62rem; padding: 0 6px; }
+  .nav-sheet-backdrop { position: fixed; inset: 0; z-index: -1; background: rgba(30, 26, 40, .25); animation: fade .2s; }
+  :root[data-theme="dark"] .nav-sheet-backdrop { background: rgba(0, 0, 0, .55); }
+  .nav-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(80px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 140px); overflow-y: auto;
+    padding: var(--sp-2) var(--sp-2) var(--sp-3); border-radius: 22px; background: var(--card-solid); border: 1px solid var(--edge); box-shadow: var(--shadow-lg);
+    animation: sheetUp .3s var(--spring); }
+  @keyframes sheetUp { from { opacity: 0; transform: translateY(14px) scale(.98); } }
+  .nav-sheet .nav-label { display: block; padding: var(--sp-3) var(--sp-3) var(--sp-1); }
+  .nav-sheet-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+  .nav-sheet-list a { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 10px var(--sp-3); border-radius: 14px; color: var(--text);
+    text-decoration: none; font-weight: 500; font-size: .9rem; }
+  .nav-sheet-list a .icon { color: var(--text-2); }
+  .nav-sheet-list a.active { background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+  .nav-sheet-list a.active .icon { color: var(--accent); }
+  .nav-sheet-list a:focus-visible { outline-offset: -2px; border-radius: 14px; }
+  .nav-sheet-list .nav-count { margin-left: auto; }
+
+  /* Discover: the tabs and filter stay in reach while the list scrolls */
+  .results-head { position: sticky; top: var(--top-h); z-index: 6; margin: 0 -14px; padding: var(--sp-2) 14px;
+    background: color-mix(in srgb, var(--card-solid) 94%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 520px) {
+  /* job detail: actions in a tidy two-column grid, the main one across the top */
+  .action-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .action-bar > .btn-primary { grid-column: 1 / -1; }
+  .action-bar > .select, .action-bar > .chip { width: 100%; justify-content: center; }
+}

@@ -60,7 +60,8 @@ export function Skeleton({ lines = 3, card, rows }) {
   if (rows) {
     return html`<div class="sk-rows" aria-hidden="true">${Array.from({ length: rows }, (_, i) => html`<div class="sk-row" style=${{ '--i': i }}>
       <div class="sk-block sk-avatar"></div><div class="grow"><div class="sk-block" style=${{ width: '38%' }}></div>
-      <div class="sk-block" style=${{ width: '72%', height: '14px', marginTop: '8px' }}></div><div class="sk-block" style=${{ width: '54%', marginTop: '8px' }}></div></div>
+      <div class="sk-block" style=${{ width: '72%', height: '14px', marginTop: '8px' }}></div><div class="sk-block" style=${{ width: '54%', marginTop: '8px' }}></div>
+      <div class="sk-chips"><div class="sk-block sk-chip"></div><div class="sk-block sk-chip"></div><div class="sk-block sk-chip"></div></div></div>
       <div class="sk-block sk-ring"></div></div>`)}</div>`;
   }
   return html`<div class=${card ? 'skeleton-card' : 'skeleton'} aria-hidden="true">
