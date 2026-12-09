@@ -21,7 +21,7 @@
 
 <p align="center">
   <a href="https://aistudio.google.com/apikey"><img src="https://img.shields.io/badge/Gemini_3.5_Flash_Lite-Google_AI-4285F4?style=for-the-badge&logo=google&logoColor=white" /></a>
-  <a href="https://groq.com"><img src="https://img.shields.io/badge/GPT--OSS_·_Kimi_K2_·_Qwen-Groq-F55036?style=for-the-badge" /></a>
+  <a href="https://groq.com"><img src="https://img.shields.io/badge/GPT--OSS_·_Qwen-Groq-F55036?style=for-the-badge" /></a>
   <a href="https://mistral.ai"><img src="https://img.shields.io/badge/Mistral_Large-Mistral-FF7000?style=for-the-badge&logo=mistral&logoColor=white" /></a>
   <a href="https://kilo.ai"><img src="https://img.shields.io/badge/Free_models,_no_key-Kilo_Gateway-8B5CF6?style=for-the-badge" /></a>
   <a href="https://build.nvidia.com"><img src="https://img.shields.io/badge/Nemotron_·_GLM_·_DeepSeek-NVIDIA_NIM-76B900?style=for-the-badge&logo=nvidia&logoColor=white" /></a>
@@ -78,6 +78,7 @@ writes an honest one-page resume, a cover letter and a CV for you — and then a
 
 | Start here | Under the hood | For developers |
 |:--|:--|:--|
+| 🆕 [What's new](#-whats-new) | 🔁 [The daily loop](#-whats-new) | 🌐 [Free CDNs](#-whats-new) |
 | 🇮🇳 [Built for Indian job seekers](#-built-for-indian-job-seekers) | 📡 [Chance to be seen](#-chance-to-be-seen-reach) | 📐 [Architecture](#-architecture) |
 | ⚡ [Quickstart — one command](#-quickstart) | 🧠 [How matching works](#-how-matching-works) | 🔌 [API reference](#-api-reference) |
 | 🗺️ [The whole journey](#️-the-whole-journey) | 📄 [Resume vs CV vs cover letter](#-resume-vs-cv-vs-cover-letter) | 🧪 [Testing](#-testing) |
@@ -86,6 +87,60 @@ writes an honest one-page resume, a cover letter and a CV for you — and then a
 | 🎨 [Resume styles & AI editor](#-resume-styles--the-ai-editor) | 🖥️ [Download the desktop app](#️-download-the-desktop-app) | |
 
 </details>
+
+<br/>
+<div align="center"><img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.gif" width="100%" height="4px"/></div>
+<br/>
+
+## 🆕 What's new
+
+The app used to stop at "here are jobs, go apply". For a fresher or a 2-year developer that is not the hard part —
+**getting replies and passing interviews is**. So JobHunterX is now a daily coach: one place that tells you what to do
+today, who can refer you, what to build so recruiters reply, and how to prepare for the interview. Everything below is
+**free and needs no new account or service** (no Telegram, no email bot, no paid API).
+
+### 🔁 The daily loop
+
+| Feature | Where | What it does for you |
+|:--|:--|:--|
+| ⚡ **Today** (new home page) | `#/today` | One ranked list of what to do now: interviews to prep, follow-ups that are due, referral asks, fresh roles to apply to. A 5-step checklist gets a first-timer to the first application. Weekly numbers: applied, replies, **interviews per 10 applications**. |
+| 🧭 **Next step on every job** | Discover cards + job drawer | Each job gets one clear action: *Apply now*, *Get a referral first*, *Build proof first*, *Follow up*, *Prep interview* or *Skip*. Postings 45+ days old (not re-verified as live on the employer's own board) are marked **Skip — probably filled**. |
+| 📬 **Paste a reply** | Today → "Got a reply?" | Paste a recruiter email or message. It is read **in the app**, matched to your application, and the status (rejected / interview / offer…) is updated. Nothing is sent anywhere. |
+| ⏰ **Follow-ups** | Today + job drawer | The first follow-up is due 7 days after applying, a second one at least 5 days later, never a third. A short, honest draft is written for you to copy. |
+| 🤝 **Referrals** | `#/referrals` | Keep alumni, ex-colleagues and friends; **import your LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data). For each job it shows who you know at that company and tracks each ask: *to ask → asked → referred → interview*. |
+
+### 🌱 Grow
+
+| Feature | Where | What it does for you |
+|:--|:--|:--|
+| ✨ **Proof of work coach** | `#/coach` | Reads **your own** target jobs and finds the missing skills that block the most of them ("prove AWS + Kubernetes → 7 more jobs fit"). Writes a 2-week project plan with a checklist; when done, the project goes into your profile with its link. |
+| 🎤 **Interview prep** | job drawer → *Prepare for the interview* | A pack per job: likely technical questions from the job's own skills, "defend your resume" questions tied to your real claims, behavioural questions, questions to ask them, and a 5-day plan. Shows how that company interviews (DSA-heavy or not) when it is in the researched watchlist. |
+| 🎯 **Mock practice** | Interview page | Type an answer, get a 1–5 score, what was good, what was missing and an outline of a strong answer. Your weakest topics are ranked so you know what to revise. |
+| 📊 **Market insights** | `#/market` | Salary bands by title and experience, skills asked in jobs like yours, which skills pay more, who is hiring at your level (30 / 90 days), notice-period demand — counted from the postings your searches found, **with sample sizes everywhere** and nothing shown below 3 postings. |
+
+### 🛠️ Fixes and upgrades
+
+* 🔎 **Discover keeps your results.** Before, pressing *Search now* again switched the list to "this search only", so
+  earlier results seemed to vanish. Now every job a search sees is remembered (a new `job_runs` table), the list stays
+  on **All**, and jobs from the latest search get a **New this search** tag.
+* 🌐 **Free CDNs, no keys.** On a server, Preact, htm and three.js load from **jsDelivr**, then **esm.sh**
+  (Cloudflare's network), then the app's own copy — always one source per library set, so there is never a second
+  copy of Preact. On your own computer the local copy is used. `ASSET_CDN=off` turns CDNs off (strict CSP).
+* 🤖 **AI models refreshed** (Gemini untouched): Kilo's free models are now `nemotron-3.5-lightning:free`,
+  `nemotron-3-ultra-550b-a55b:free` and `meta/muse-ember-1.1:free`; LLM7 uses its `fast` / `default` selectors instead
+  of fixed model names; NVIDIA and Groq models that were switched off (HTTP 410) are gone. A model that answers
+  "end of life" is rested for 12 h instead of being retried, and LLM7's "retry in N seconds" is respected.
+* 💬 **Better prompts** for every agent: clearer rules, no made-up numbers in resumes, answers checked against your
+  real profile.
+* 🧩 **Smaller, cleaner front end:** the big files (`world3d.js`, `actions.js`, `ui.js`, `discover.js`, `styles.css`)
+  are split into folders (`views/world3d/`, `actions/`, `components/ui/`, `views/discover/`, `styles/`); the old file
+  names still work as barrels.
+* 📱 **Phones:** a bottom tab bar (Today · Discover · Documents · Tracker · More), labelled card layouts for wide tables,
+  pages open at the top when you switch tabs, and better colour contrast (WCAG AA).
+
+> ⚠️ **Updating a server:** restart the app after pulling (the **Deploy to VPS** workflow does this for you). If only the
+> files change and the old process keeps running, the login page loses its styles (`/styles/*.css` is answered with the
+> login page).
 
 <br/>
 <div align="center"><img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.gif" width="100%" height="4px"/></div>
@@ -199,6 +254,8 @@ flowchart LR
 | 6️⃣ | Press **Auto-apply** | Checks your documents → writes the missing ones → opens the browser agent **inside the app** |
 | 7️⃣ | Watch (or take over) | The agent fills the form; you can stop, take over, continue or finish it yourself |
 | 8️⃣ | Relax 😌 | The job moves to **Applied** in your tracker |
+| 🔁 | Open **Today** each day | Follow-ups, referral asks and interview prep come to you in order; paste any recruiter reply to update the status |
+| 🌱 | Use **Proof of work**, **Interview** and **Market** | Build the one project that unlocks the most jobs, practise for each interview, and see what pays |
 
 <br/>
 <div align="center"><img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.gif" width="100%" height="4px"/></div>
@@ -553,22 +610,22 @@ graph LR
     end
     subgraph Kilo["🆓 Kilo Gateway (no key)"]
         K1["kilo-auto/free"]
-        K2["nemotron-3-super-120b:free"]
-        K3["dots-3-note · north-mini-code · laguna-s-2.1 · …"]
+        K2["nemotron-3-ultra-550b:free · nemotron-3.5-lightning:free"]
+        K3["nemotron-3.5-super-vl · nemotron-3-nano-omni · muse-ember-1.1 (all :free)"]
     end
     subgraph NIM["🟩 NVIDIA NIM (free key)"]
         N1["mistral-large-4 · nemotron-3-ultra-550b"]
-        N2["nemotron-3.5-super-vl · lightning · bolt · minimax-m3.1-flash · gpt-oss-20b · muse-glimmer"]
+        N2["nemotron-3.5-super-vl · lightning · bolt · nano-omni · minimax-m3.1-flash"]
     end
     subgraph Groq["⚡ Groq"]
         GR1["gpt-oss-120b / 20b"]
-        GR2["kimi-k2 · qwen3.8-27b"]
+        GR2["qwen3.8-27b (preview)"]
     end
     subgraph Mistral["🌀 Mistral"]
         M1["medium · small · large"]
     end
     subgraph LLM7["🆓 LLM7 (no key, last resort)"]
-        L1["GLM-5.3-Flash · DeepSeek-V4-Flash"]
+        L1["selectors: fast · default"]
     end
     G1 -->|fallback| N1 -->|fallback| K1 -->|fallback| GR1 -->|fallback| M1 -->|fallback| L1
 
@@ -590,10 +647,10 @@ graph LR
 
 | Task (Settings label) | Chain | Model order (a model without a key / switched off / not on your account is skipped) |
 |:--|:--|:--|
-| Quick tasks | `fast` | Gemini 3.5 Flash Lite → **NIM** (Nemotron 3.5 Lightning, Nemotron 3.5 Super VL, Nemotron 3.5 Bolt, GPT-OSS 20B, DiffusionGemma) → **Kilo** (Auto, Nemotron 3 Super, Dots 3 Note, North Mini Code, Laguna S) → Groq Qwen3.8 27B → Groq GPT-OSS 20B → Mistral Small → LLM7 |
-| Matching & analysis | `reasoning` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3 Ultra 550B, Nemotron 3.5 Super VL, MiniMax M3.1 Flash, GPT-OSS 20B, Nemotron 3.5 Lightning, Muse Glimmer 30B, Nemotron 3 Nano Omni, DiffusionGemma) → **Kilo** → Groq Qwen3.8 27B → Groq GPT-OSS 120B → Kimi K2 → Mistral Medium → LLM7 |
-| Resume & letter writing | `tailoring` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, GPT-OSS 20B, Muse Glimmer 30B, then MiniMax M3.1 Flash) → **Kilo** (Nemotron 3 Super, Auto) → Groq (Qwen3.8 27B, Kimi K2, GPT-OSS 120B) → Mistral Medium → LLM7 |
-| Resume reading, job reading, Company Scout | `extraction` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, Nemotron 3 Ultra 550B, GPT-OSS 20B, MiniMax M3.1 Flash, Nemotron 3.5 Lightning, Nemotron 3 Nano Omni) → **Kilo** → Groq Qwen3.8 27B → Mistral Medium → Groq GPT-OSS 120B → LLM7 |
+| Quick tasks | `fast` | Gemini 3.5 Flash Lite → **NIM** (Nemotron 3.5 Lightning, Nemotron 3.5 Super VL, Nemotron 3.5 Bolt, Nemotron 3 Nano Omni) → **Kilo** (Nemotron 3.5 Lightning, Nano Omni, Auto, Super VL, Muse Ember) → Groq Qwen3.8 27B → Groq GPT-OSS 20B → Mistral Small → LLM7 (`fast`, `default`) |
+| Matching & analysis | `reasoning` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3 Ultra 550B, Nemotron 3.5 Super VL, MiniMax M3.1 Flash, Nemotron 3.5 Lightning, Nemotron 3 Nano Omni) → **Kilo** (Ultra, Super VL, Auto, Muse Ember, Lightning, Nano Omni) → Groq Qwen3.8 27B → Groq GPT-OSS 120B → Mistral Medium → LLM7 |
+| Resume & letter writing | `tailoring` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, Nemotron 3.5 Lightning, then MiniMax M3.1 Flash) → **Kilo** (Super VL, Ultra, Auto, Muse Ember — all kept every fact in the rewrite test) → Groq (GPT-OSS 120B, Qwen3.8 27B) → Mistral Medium → LLM7 |
+| Resume reading, job reading, Company Scout | `extraction` | Gemini 3.5 Flash Lite → **NIM** (Mistral Large 4, Nemotron 3.5 Super VL, Nemotron 3 Ultra 550B, MiniMax M3.1 Flash, Nemotron 3.5 Lightning, Nemotron 3 Nano Omni) → **Kilo** → Groq Qwen3.8 27B → Mistral Medium → Groq GPT-OSS 120B → LLM7 |
 | **Resume chat editor** | `editor` | Gemini 3.5 Flash Lite → **Kilo** free models only — thinking off |
 | Browser agent | `browser` | Gemini 3.5 Flash Lite → **NIM** (Nemotron 3.5 Super VL, Mistral Large 4, Nemotron 3 Ultra) → Kilo → Groq GPT-OSS 120B → Mistral Small → LLM7 |
 
@@ -626,32 +683,30 @@ thinking off, run through the app's own router):
 | **Nemotron 3 Ultra 550B** | 1–8 s, clean JSON, invented nothing | matching, reading, writing, browser agent |
 | **Nemotron 3.5 Super VL 120B** | 8/8, 0.8–2.3 s — the fastest of the strong models (dropped the figure, invented nothing) | quick tasks, matching, reading, browser agent |
 | **Nemotron 3.5 Lightning 30B** · **Nemotron 3.5 Bolt** | ~1 s, clean JSON | quick tasks |
-| **GPT-OSS 20B** | 2–6 s (reasoning effort *low*), invented nothing | all tasks |
 | **MiniMax M3.1 Flash** | 1–13 s with reasoning effort *low* (5–30 s without); the most thorough job-fit judgments, good prose, **but added the job's tools to a resume bullet** (fact-checker rejects those lines); shared endpoint often 429 | 2nd–4th for matching / reading, last for writing |
-| **Muse Glimmer 30B** (Meta) | 7/8, kept facts, but 7–21 s with one timeout | backup for matching and writing |
-| **DiffusionGemma 26B** | judged well, 3–15 s, but added the job's tools in both rewrites | late backup for quick tasks and matching — **never for writing** |
 | Nemotron 3 Nano Omni | 1.4 s when free, often "16/16 requests" busy | backup |
+
+**Retired by NVIDIA (8 Dec 2026, `410 Gone`):** GPT-OSS 20B (end of life 18 Nov 2026), Muse Glimmer 30B (24 Nov) and
+DiffusionGemma 26B (12 Nov) were removed. The router now rests any model that answers `410` / "end of life" for 12 h instead of
+calling it on every request.
 
 Not used: Nemotron 3 Super, Nemotron Nano 3 and Kimi K2.6 (listed, but not callable on a free key); DeepSeek V4.1 Flash, GLM 5.3
 Flash and Step 5 (time out on every try, 45–150 s); Laguna XS 2.1 ("busy" on every call); Llama models (never used here). **Measured speed** (streaming, ~500-token answers, free key, 29 Oct 2026):
 
 | Model | First token | Generation | Note |
 |:--|:--|:--|:--|
-| DiffusionGemma 26B | 12.3 s | ~400 tok/s | writes everything at once: slow to start, then instant |
 | Mistral Large 4 | 0.6 s | 187 tok/s | its reasoning can't be switched off (`none` / `minimal` are refused; at `low` ~58 % of output is reasoning) |
 | Nemotron 3.5 Lightning · Super VL | 0.5–0.6 s | 85–86 tok/s | |
 | Nemotron 3 Nano Omni | 0.6 s | 43 tok/s | |
-| GPT-OSS 20B | 4–9 s | 30 tok/s | |
 | Nemotron 3 Ultra 550B | 2.5 s | 16–40 tok/s | fine for short JSON (1–8 s); stalled on 2,000-token prose, so not used for writing |
 | MiniMax M3.1 Flash | 1.8 s | 18 tok/s | |
-| Muse Glimmer 30B | 5.9 s | 11 tok/s | |
 
 NVIDIA publishes no tokens-per-minute limit for the free endpoints — only the ~40 requests/minute.
 
 **Sized to each call** (`call_plan` in `config/models.py`): every NIM call gets an output budget with room for that model's
-reasoning (Mistral Large 4 × 2.5, MiniMax × 1.3, Muse × 1.2 — so answers are never cut off), a timeout that grows with the
+reasoning (Mistral Large 4 × 2.5, MiniMax × 1.3 — so answers are never cut off), a timeout that grows with the
 answer it is asked for (30 s for a short verdict, up to 150 s for a long CV), and a model that clearly can't finish an answer
-that long in ~2 minutes is skipped for that call only (e.g. Muse Glimmer for a CV) without being rested.
+that long in ~2 minutes is skipped for that call only (e.g. Nemotron 3 Ultra for a CV) without being rested.
 
 **Rate limits, handled gracefully** (tested with a burst of 60 parallel calls: 0 failed, NIM took what its budget allowed and the
 rest spilled to Kilo in 11 s):
@@ -680,15 +735,14 @@ e.g. `MODEL_LIMITS_JSON={"gemini/gemini-3.5-flash-lite": {"rpm": 30, "rpd": 1000
 |:--|:--|:--|:--|:--|:--|
 | Google AI Studio | `gemini-3.5-flash-lite` | 15 | 500 req | 250K | Fast; first choice everywhere; thinking kept at "minimal" |
 | Groq | `openai/gpt-oss-120b` | 30 | 1K req · 200K tok | 8K | Reasoning effort set to low |
-| Groq | `moonshotai/kimi-k2-instruct-0905` · `kimi-k2-instruct` | 60 | 1K req · 300K tok | 10K | Strong writing |
-| Groq | `qwen/qwen3.8-27b` | 30 | 1K req | — | Reasoning off |
+| Groq | `qwen/qwen3.8-27b` | 30 | 1K req | — | Reasoning off. Groq *preview* model: may be withdrawn at short notice |
 | Groq | `openai/gpt-oss-20b` | 30 | 1K req · 200K tok | 8K | Light and fast |
 | Mistral | `mistral-medium-latest` | 50 | — | 25K | Free plan limits are per account (Admin console → Limits) |
 | Mistral | `mistral-small-latest` | 50 | — | 50K | |
 | Mistral | `mistral-large-latest` | 4 | — | 250K | Very low request rate on the free plan |
-| Kilo Gateway | `kilo-auto/free` · `nvidia/nemotron-3-super-120b-a12b:free` · `nvidia/nemotron-3.5-super-vl:free` · `dots-studio/dots-3-note-preview:free` · `cohere/north-mini-code:free` · `poolside/laguna-s-2.1:free` · `xingchen-agi/xing4.0-29b-a4b:free` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | — | **200 req / hour per model** | — | No key. Measured 1–9 s per answer. May train on prompts |
-| LLM7 | `GLM-5.3-Flash` · `DeepSeek-V4-Flash-0731` | ~5 per minute (spaced) | small token quota | — | No key, one call at a time, 10–60 s: last resort |
-| NVIDIA NIM | `mistralai/mistral-large-4-1t-a52b` · `nvidia/nemotron-3.5-super-vl-120b-a12b` · `nvidia/nemotron-3.5-lightning-30b-a3b` · `nvidia/nemotron-3.5-bolt-e4b` · `nvidia/nemotron-3-ultra-550b-a55b` · `openai/gpt-oss-20b` · `minimaxai/minimax-m3.1-flash` · `meta/muse-glimmer-30b` · `google/diffusiongemma-26b-a4b-it` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | **40 per account** (paced at 36) | — | not published | Free key at build.nvidia.com; one shared budget for all NIM models. Thinking off (`enable_thinking: false`) or lowest (`reasoning_effort: low` for GPT-OSS, MiniMax, Mistral Large 4, Muse Glimmer); output budget and timeout sized to each call |
+| Kilo Gateway | `kilo-auto/free` · `nvidia/nemotron-3.5-lightning:free` · `nvidia/nemotron-3-ultra-550b-a55b:free` · `nvidia/nemotron-3.5-super-vl:free` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` · `meta/muse-ember-1.1:free` | — | **200 req / hour per model** | — | No key. Checked 8 Dec 2026: Lightning / Nano Omni 1–2 s; Ultra / Super VL usually 1–10 s but cold starts up to ~45 s. Muse Ember always reasons (its thinking switch is not sent). May train on prompts |
+| LLM7 | selectors `fast` · `default` (LLM7 picks a free model) | ~5 per minute (spaced) | small per-client token quota | — | No key, one call at a time: last resort. LLM7 is phasing out fixed model IDs; only tier "turbo" models are free (a "pro" model answers 402 even when `usage_based_only` is false) |
+| NVIDIA NIM | `mistralai/mistral-large-4-1t-a52b` · `nvidia/nemotron-3.5-super-vl-120b-a12b` · `nvidia/nemotron-3.5-lightning-30b-a3b` · `nvidia/nemotron-3.5-bolt-e4b` · `nvidia/nemotron-3-ultra-550b-a55b` · `minimaxai/minimax-m3.1-flash` · `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | **40 per account** (paced at 36) | — | not published | Free key at build.nvidia.com; one shared budget for all NIM models. Thinking off (`enable_thinking: false`) or lowest (`reasoning_effort: low` for MiniMax and Mistral Large 4); output budget and timeout sized to each call |
 
 > [!NOTE]
 > Resume upload runs in the background with live progress, so a slow free-tier call never times out the page.
@@ -982,6 +1036,7 @@ SECRET_KEY=a-long-random-text      # encrypts users' saved keys; keep it the sam
 
 | Setting | Default | What it means |
 |:--|:--|:--|
+| `ASSET_CDN` | `auto` | Load Preact / htm / three.js from free CDNs (jsDelivr → esm.sh) on a server, local copy as fallback. `off` = local only |
 | `APPLY_WITH_COVER_LETTER` | `true` | Write and attach a cover letter when applying |
 | `APPLY_WITH_CV` | `true` | Write and attach your CV when a form asks for one |
 | `BROWSER_MAX_STEPS` | `40` | Most steps per Auto-apply run |
@@ -1013,7 +1068,7 @@ jobhunterx/jobhunterx/
 ├── generation/      # 📝 Resume / CV / cover letter, fact-checking, styles.py, chat_edit.py (AI editor), PDF rendering
 ├── templates/       # 🧾 Jinja2 + xhtml2pdf templates shared by every style
 ├── services/        # 🧩 Orchestration: search runs, watchlist watcher, company monitors, jobs, documents, profiles,
-│                    #    auto-apply kit, agents office
+│                    #    auto-apply kit, agents office, today, followups, inbox, referrals, coach, interview, market
 ├── agents/
 │   ├── browser_agent.py   # 🤖 Auto-apply session: steps, stop / take over / continue / close
 │   ├── browser_worker.py  # 🧵 One long-lived thread that owns the browser
@@ -1024,7 +1079,8 @@ jobhunterx/jobhunterx/
 ├── auth.py          # 🔐 Login, sign-up, sessions, per-user encrypted keys (prod mode)
 ├── api/             # 🔌 FastAPI routes, WebSockets (/ws events, /ws/browser live view), rate limiting
 ├── config/          # ⚙️ Settings, model catalog & limits, LLM router, OpenAI-compatible client, app state
-└── web/             # 🎨 Preact + htm UI with bundled fonts — no build step
+└── web/             # 🎨 Preact + htm UI, no build step: js/{actions,components/ui,views/{discover,world3d,other},lib,state}/,
+                     #    styles/ (split CSS), css/loop.css + css/growth.css (new pages), lib/vendor.js (CDN loader)
 ```
 
 * 🚀 **One command to run it:** `start.ps1` / `start.bat` (Windows) and `start.sh` (macOS / Linux) set up uv, the venv and packages, check that everything loads, start the app, and open the browser only once it answers.
@@ -1047,11 +1103,14 @@ The full contract (REST + WebSocket) is in [`jobhunterx/docs/API.md`](jobhunterx
 | 🔑 Setup | `GET /api/setup` (which keys are set), `POST /api/setup/test-key` (one free call to check a key) |
 | 🔎 Searches | `POST /api/searches`, `GET /api/searches/current`, `GET /api/searches/{id}`, `POST /api/searches/{id}/cancel` |
 | 🏢 Watchlist | `GET /api/watchlist?scope=mine` or `scope=all`, `POST /api/watchlist/check` |
-| 💼 Jobs | `GET /api/jobs` (views incl. `fresh`, `safety_net`; sorts `chance` · `score` · `reach` · `recent`), `GET /api/jobs/{id}`, `PUT/DELETE /api/jobs/{id}/saved`, `PATCH /api/jobs/{id}`, `POST /api/jobs/{id}/verify`, `POST /api/jobs/{id}/rescore` |
+| 💼 Jobs | `GET /api/jobs` (each job carries `next_action` and `first_seen_at`; views incl. `fresh`, `safety_net`; sorts `chance` · `score` · `reach` · `recent`), `GET /api/jobs/{id}`, `PUT/DELETE /api/jobs/{id}/saved`, `PATCH /api/jobs/{id}`, `POST /api/jobs/{id}/verify`, `POST /api/jobs/{id}/rescore` |
 | 📝 Documents | `POST /api/jobs/{id}/documents`, `POST /api/documents/cv`, `GET /api/documents`, `GET/PATCH /api/documents/{id}`, `GET /api/documents/{id}/pdf[?style=]` |
 | 📈 Results | `PATCH /api/jobs/{id}` with `channel`, `human_path`, `event` · `GET /api/outcomes` (interviews per 10, per route, diagnosis) |
 | 🎨 Styles & AI editor | `GET /api/document-styles`, `PATCH /api/documents/{id}/style`, `POST /api/documents/{id}/chat` (returns a proposal; nothing is saved) |
 | 🤖 Auto-apply | `POST /api/jobs/{id}/apply`, `GET /api/apply/current`, `POST /api/apply/{job_id}/stop · take-over · release · continue · close · done`, `WS /ws/browser` |
+| ⚡ Daily loop | `GET /api/today`, `GET/POST /api/applications/{id}/followup`, `POST /api/applications/{id}/followup/draft`, `POST /api/inbox/classify`, `POST /api/inbox/apply` |
+| 🤝 Referrals | `GET/POST /api/referrals/contacts`, `PATCH/DELETE /api/referrals/contacts/{id}`, `POST /api/referrals/import` (LinkedIn CSV), `GET/POST /api/referrals/asks`, `PATCH/DELETE /api/referrals/asks/{id}`, `GET /api/referrals/paths/{job_id}` |
+| 🌱 Grow | `GET /api/coach`, `POST /api/coach/plan`, `POST /api/coach/plan/{id}/complete`, `GET /api/interview/{job_id}`, `POST /api/interview/{job_id}/pack`, `POST /api/interview/{job_id}/answer`, `GET /api/market` |
 | ⚙️ System | settings, providers, models, usage, database health / repair / backup, interventions, reset |
 | 📡 Live events (`WS /ws`) | `search.run`, `search.progress` (real done / total per stage), `search.activity`, `search.job`, `watch.status`, `watch.done`, `job.updated`, `document.status`, `profile.upload`, `apply.session` |
 

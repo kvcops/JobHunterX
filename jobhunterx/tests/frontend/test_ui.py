@@ -315,7 +315,7 @@ def test_profile_picker_and_switching(browser, server):
     pg.goto(server)
     expect(pg.get_by_role("heading", name="Welcome back. Who's searching?")).to_be_visible()
     pg.locator(".person-card").first.click()
-    expect(pg.locator(".view-discover")).to_be_visible()
+    expect(pg.locator(".view-today")).to_be_visible()
     ctx.close()
 
 

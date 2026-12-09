@@ -44,13 +44,26 @@ def nim_extra(model: str) -> dict:
     take an effort level instead — live test (Oct 2026): MiniMax M3.1 Flash with no setting 5-30 s, with "low" 1.3-3.3 s and a
     short, steady reasoning trace. A model that rejects any of this is asked again without (chat())."""
     extra = {**NIM_EXTRA}
-    if any(k in model for k in ("gpt-oss", "minimax", "mistral-large", "muse-glimmer")):
+    if any(k in model for k in ("gpt-oss", "minimax", "mistral-large")):
         extra["reasoning_effort"] = "low"
     return extra
 
 
 # LLM7 (measured 17 Oct 2026): reasoning_effort "none" gives shorter, faster answers.
 LLM7_EXTRA = {"reasoning_effort": "none"}
+# LLM7's model selectors (docs.llm7.io/guides/models): LLM7 maps each to a concrete model on its side, and its docs say
+# concrete IDs are being phased out. "default" = first free model that is up, "fast" = lowest latency, "pro" = paid only
+# (402 "pro_access_required" without a funded account, checked 8 Dec 2026), so only the two free ones are used.
+LLM7_FREE_SELECTORS = ("fast", "default")
+
+# Kilo free models that refuse {"reasoning": {"enabled": false}} with 400 "Reasoning is mandatory for this endpoint and
+# cannot be disabled" (checked 8 Dec 2026). They are called without the switch, instead of a failed call and a retry each time.
+KILO_REASONING_REQUIRED = frozenset({"meta/muse-ember-1.1:free"})
+
+
+def kilo_extra(model: str) -> dict:
+    """The thinking switch for one Kilo model (empty for a model whose reasoning cannot be turned off)."""
+    return {} if model in KILO_REASONING_REQUIRED else KILO_EXTRA
 
 
 _pool: Optional[tuple[Any, httpx.AsyncClient]] = None

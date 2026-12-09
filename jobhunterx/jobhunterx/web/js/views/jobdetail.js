@@ -13,6 +13,8 @@ import {
   COMPANY_VERDICT_LABEL, COMPANY_VERDICT_TONE, COMPETITION_LABEL, EARLY_CAREER_LABEL,
 } from '../lib/format.js';
 import { genKey } from '../state/domain.js';
+import { NextActionPanel } from '../components/next_action.js';
+import { InterviewPrepButton } from './interview.js';
 
 function ReachSection({ reach }) {
   if (!reach) return null;
@@ -330,12 +332,16 @@ export function JobDetail({ jobId, onClose }) {
           </div>
         </div>
       </div>
+      <${NextActionPanel} job=${job}
+        onApply=${() => (job.needs_account ? window.open(apply || job.apply_url, '_blank', 'noopener') : autoApply(jobId))}
+        onChanged=${() => loadDetail(jobId, { silent: true })} />
       <div class="action-bar">
         ${apply ? html`<a class="btn btn-primary btn-sm" href=${apply} target="_blank" rel="noopener noreferrer"><${Icon} name="external" size=${15} /><span>Open posting</span></a>` : null}
         <${Select} size="sm" label="Tracking status" tone=${`s-${job.tracking_status}`} value=${job.tracking_status} disabled=${!!pending.track[jobId]}
           onChange=${(v) => setTracking(jobId, v)} options=${tracking.map((t) => [t, TRACKING_LABEL[t] || humanize(t)])} />
         <${Button} size="sm" icon="refresh" busy=${!!pending.verify[jobId]} onClick=${() => verifyJob(jobId)}>Re-verify</${Button}>
         <${Button} size="sm" icon="bolt" busy=${!!pending.rescore[jobId]} onClick=${() => rescoreJob(jobId)}>Re-score</${Button}>
+        <${InterviewPrepButton} jobId=${jobId} />
         ${job.needs_account
           ? html`<span class="chip chip-warn" title="This site makes you sign in or create an account before applying — the agent can't do that">Sign-in needed</span>`
           : html`<${Button} size="sm" icon="globe" busy=${!!pending.apply[jobId]} onClick=${() => autoApply(jobId)}>Auto-apply</${Button}>`}
