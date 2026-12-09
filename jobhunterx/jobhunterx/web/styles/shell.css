@@ -64,3 +64,18 @@
 @keyframes actIn { from { opacity: 0; transform: translate(-50%, 12px) scale(.96); } }
 @keyframes actOut { to { opacity: 0; transform: translate(-50%, 8px); } }
 
+
+/* pages that are one long column (Today, Referrals, Coach, Market, Interview): the column scrolls inside the view */
+.page-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; padding: 2px 6px var(--sp-6);
+  scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.page-stack { display: flex; flex-direction: column; gap: var(--sp-4); }
+.page-skeleton { display: flex; flex-direction: column; gap: var(--sp-4); max-width: 920px; }
+.sk-row { align-items: flex-start; border-radius: 20px; }
+
+/* nav: keyboard focus stays inside the pill; dark mode keeps the active pill visible */
+.nav a:focus-visible { outline-offset: -2px; border-radius: 14px; }
+:root[data-theme="dark"] .nav-ind { background: var(--card-hi); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.nav-count { color: var(--on-ink); background: var(--ink); }
+
+/* phone tab bar (shown under 900px, see styles/phone.css) */
+.tabbar { display: none; }

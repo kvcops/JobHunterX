@@ -2,7 +2,7 @@
 // Counts come from your stored, scored jobs (deterministic); only the project spec is written by the AI.
 import { html, useEffect, useState } from '../lib/preact.js';
 import { growthApi, readProgress, saveProgress } from '../lib/api_growth.js';
-import { Button, Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton } from '../components/ui.js';
+import { Button, Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton, Icon } from '../components/ui.js';
 
 const EVIDENCE_TONE = { missing: 'danger', related: 'warning', listed: 'warning', project: 'info', work: 'success' };
 
@@ -136,16 +136,18 @@ export function CoachView() {
     <${PageHead} title=${html`Proof of <span class="serif">work</span>`}
       sub="Recruiters reply to links, not lists. See which missing skills block the most of your own target jobs, then build one project that proves them."
       actions=${a && a.blocking_skills && a.blocking_skills.length ? html`<${Button} variant="primary" icon="plus" busy=${busy} onClick=${generate}>${busy ? 'Writing plan…' : 'Plan a project'}</${Button}>` : null} />
-    <div class="growth-scroll stack">
+    <div class="page-scroll"><div class="page-stack">
       ${err ? html`<${ErrorBox} message=${err} onRetry=${load} />` : null}
       ${genErr ? html`<${ErrorBox} message=${genErr} />` : null}
       ${!data && !err ? html`<${Skeleton} card lines=${6} />` : null}
-      ${a && !a.jobs_analysed ? html`<${EmptyState} icon="search" title="No scored target jobs yet">Run a search first. The coach reads the jobs rated strong, good or stretch for you.</${EmptyState}>` : null}
-      ${a && a.jobs_analysed && !(a.blocking_skills || []).length ? html`<${EmptyState} icon="check" title="No skill gaps">Your profile shows every required skill your target jobs ask for.</${EmptyState}>` : null}
+      ${a && !a.jobs_analysed ? html`<${EmptyState} icon="search" title="No scored target jobs yet"
+        action=${html`<a class="btn btn-primary" href="#/discover">Run a search <${Icon} name="arrow" size=${16} /></a>`}>Run a search first. The coach reads the jobs rated strong, good or stretch for you.</${EmptyState}>` : null}
+      ${a && a.jobs_analysed && !(a.blocking_skills || []).length ? html`<${EmptyState} icon="check" title="No skill gaps"
+        action=${html`<a class="btn" href="#/today">Back to Today</a>`}>Your profile shows every required skill your target jobs ask for. Spend the time applying and asking for referrals.</${EmptyState}>` : null}
       ${a && (a.blocking_skills || []).length ? html`<${SkillsTable} a=${a} />` : null}
       ${plans.length > 1 ? html`<div class="row gap wrap">${plans.map((p) => html`<button type="button" key=${p.id}
         class=${`btn btn-sm ${p.id === openId ? 'btn-primary' : 'btn-secondary'}`} onClick=${() => setOpenId(p.id)}>${(p.plan || {}).title}</button>`)}</div>` : null}
       ${open ? html`<${PlanView} key=${open.id} rec=${open} onChange=${replace} />` : null}
-    </div>
+    </div></div>
   </div>`;
 }

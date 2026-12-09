@@ -332,6 +332,9 @@ export function JobDetail({ jobId, onClose }) {
           </div>
         </div>
       </div>
+      <${NextActionPanel} job=${job}
+        onApply=${() => (job.needs_account ? window.open(apply || job.apply_url, '_blank', 'noopener') : autoApply(jobId))}
+        onChanged=${() => loadDetail(jobId, { silent: true })} />
       <div class="action-bar">
         ${apply ? html`<a class="btn btn-primary btn-sm" href=${apply} target="_blank" rel="noopener noreferrer"><${Icon} name="external" size=${15} /><span>Open posting</span></a>` : null}
         <${Select} size="sm" label="Tracking status" tone=${`s-${job.tracking_status}`} value=${job.tracking_status} disabled=${!!pending.track[jobId]}
@@ -343,9 +346,6 @@ export function JobDetail({ jobId, onClose }) {
           ? html`<span class="chip chip-warn" title="This site makes you sign in or create an account before applying — the agent can't do that">Sign-in needed</span>`
           : html`<${Button} size="sm" icon="globe" busy=${!!pending.apply[jobId]} onClick=${() => autoApply(jobId)}>Auto-apply</${Button}>`}
       </div>
-      <${NextActionPanel} job=${job}
-        onApply=${() => (job.needs_account ? window.open(apply || job.apply_url, '_blank', 'noopener') : autoApply(jobId))}
-        onChanged=${() => loadDetail(jobId, { silent: true })} />
       ${job.needs_account ? html`<${Notice} tone="info">This site makes you sign in or create an account before applying, so auto-apply is off for it.
         Make your resume, CV and cover letter in <b>Application kit</b>, then apply on their site.</${Notice}>` : null}
       ${job.match_stale ? html`<${Notice} tone="warning">Your profile changed since this job was scored.

@@ -19,7 +19,7 @@
   --ink: #111111;
   --text: #18181b;
   --text-2: #5d5d66;
-  --text-3: #9a9aa3;
+  --text-3: #6f6f78;          /* quiet text; still 4.5:1 on cards (WCAG AA) */
   --card: rgba(255, 255, 255, .62);
   --card-solid: #ffffff;
   --card-hi: rgba(255, 255, 255, .86);
@@ -33,6 +33,12 @@
   --sheen: rgba(255, 255, 255, .75);
 
   --success: #2f9a68; --info: #3d6ad6; --warning: #c4860f; --danger: #d4473a; --unknown: #8d8d96;
+  /* the same tones, dark enough to read as small text on a tinted chip (WCAG AA) */
+  --success-text: #1f7550; --info-text: #2d55b5; --warning-text: #8a5a00; --danger-text: #b2352a; --unknown-text: #5f5f68;
+  --accent-text: #b4501f;
+  /* spacing scale: every gap and padding in new rules comes from here */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+  --fs-xs: .72rem; --fs-sm: .84rem; --fs-md: .92rem;
 
   --shadow-sm: 0 1px 2px rgba(24, 20, 40, .05);
   --shadow: 0 1px 2px rgba(24, 20, 40, .04), 0 18px 40px -24px rgba(40, 30, 80, .22);
@@ -46,12 +52,14 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #0e0e10; --ink: #f4f4f5; --text: #ececee; --text-2: #a1a1aa; --text-3: #6b6b74;
+  --bg: #0e0e10; --ink: #f4f4f5; --text: #ececee; --text-2: #a1a1aa; --text-3: #8c8c95;
   --card: rgba(255, 255, 255, .045); --card-solid: #18181b; --card-hi: rgba(255, 255, 255, .07);
   --edge: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .07); --line-strong: rgba(255, 255, 255, .14);
   --field: rgba(255, 255, 255, .05); --accent: #f47a43; --accent-soft: rgba(244, 122, 67, .16); --on-ink: #0e0e10;
   --sheen: rgba(255, 255, 255, .07);
   --success: #4cc28a; --info: #7aa0ff; --warning: #e7ad3c; --danger: #f2776b; --unknown: #8d8d96;
+  --success-text: #5fd19a; --info-text: #94b3ff; --warning-text: #f0bd57; --danger-text: #f68b80; --unknown-text: #a6a6ae;
+  --accent-text: #f8915f;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, .3); --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 20px 50px -26px rgba(0, 0, 0, .9);
   --shadow-lg: 0 40px 90px -30px rgba(0, 0, 0, .95);
   --wash-1: #8a3c1c; --wash-2: #3b2f66; --wash-3: #5a2a3d;
@@ -73,6 +81,7 @@ code { font-family: var(--mono); font-size: .82em; color: var(--text-2); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
 .skip-link { position: absolute; left: -999px; top: 8px; background: var(--card-solid); padding: 8px 12px; z-index: 100; border-radius: 10px; }
 .skip-link:focus { left: 8px; }
+.skip-link:focus-visible { outline-offset: 0; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
 ::selection { background: var(--accent-soft); }
 .muted { color: var(--text-2); } .small { font-size: .84rem; }
@@ -81,7 +90,7 @@ code { font-family: var(--mono); font-size: .82em; color: var(--text-2); }
 .row.gap { gap: 8px; } .wrap { flex-wrap: wrap; }
 .stack { display: flex; flex-direction: column; gap: 16px; }
 .icon { flex: none; }
-.eyebrow { font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .16em; color: var(--accent); }
+.eyebrow { font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .16em; color: var(--accent-text); }
 .sec-title { display: block; font-size: .66rem; font-weight: 600; text-transform: uppercase; letter-spacing: .14em; color: var(--text-3); margin: 6px 0 10px; }
 
 /* thin, quiet scrollbars inside panes */
