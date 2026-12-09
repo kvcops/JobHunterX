@@ -7,7 +7,7 @@ import { Button, Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton, Icon }
 /** For the job detail page: opens interview prep for this job. */
 export function InterviewPrepButton({ jobId }) {
   if (!jobId) return null;
-  return html`<a class="btn btn-secondary btn-sm gr-prep-btn" href=${`#/interview/${encodeURIComponent(jobId)}`}>
+  return html`<a class="btn btn-sm gr-prep-btn" href=${`#/interview/${encodeURIComponent(jobId)}`}>
     <span class="btn-label">Prepare for the interview</span></a>`;
 }
 
@@ -58,6 +58,7 @@ function QList({ title, items, render, onPick }) {
   if (!items || !items.length) return null;
   return html`<div class="card pad stack"><h2>${title}</h2>
     <ol class="gr-qlist">${items.map((q, i) => html`<li key=${i}>
+      <span class="gr-qnum" aria-hidden="true">${i + 1}</span>
       <div class="grow">${render(q)}</div>
       ${onPick ? html`<button type="button" class="link-btn small" onClick=${() => onPick(q.question)}>Practise</button>` : null}
     </li>`)}</ol></div>`;
@@ -90,8 +91,8 @@ export function InterviewView({ jobId: jobIdProp } = {}) {
   return html`<div class="view view-growth">
     <${PageHead} title=${html`Interview <span class="serif">prep</span>`}
       sub=${job.title ? `${job.title} · ${job.company}` : 'Loading the job…'}
-      actions=${hist ? html`<${Button} variant=${pack ? 'secondary' : 'primary'} icon="refresh" busy=${busy} onClick=${() => makePack(!!pack)}>
-        ${busy ? 'Writing…' : pack ? 'Write a fresh pack' : 'Build my prep pack'}</${Button}>` : null} />
+      actions=${pack ? html`<${Button} icon="refresh" busy=${busy} onClick=${() => makePack(true)}>
+        ${busy ? 'Writing…' : 'Write a fresh pack'}</${Button}>` : null} />
     <div class="page-scroll"><div class="page-stack">
       ${err ? html`<${ErrorBox} message=${err} onRetry=${load} />` : null}
       ${!hist && !err ? html`<${Skeleton} card lines=${6} />` : null}
@@ -108,9 +109,9 @@ export function InterviewView({ jobId: jobIdProp } = {}) {
         <${QList} title="Behavioural" items=${pack.behavioural_questions} onPick=${pick}
           render=${(q) => html`<div>${q.question}</div>${q.what_they_look_for ? html`<div class="muted small">${q.what_they_look_for}</div>` : null}`} />
         <div class="gr-grid">
-          <div class="card pad"><h2>Ask them</h2><ul>${(pack.questions_to_ask || []).map((q, i) => html`<li key=${i}>${q}</li>`)}</ul></div>
-          <div class="card pad"><h2>5-day plan</h2><ol class="gr-days-list">${(pack.prep_plan || []).map((d) => html`<li key=${d.day}>
-            <strong>Day ${d.day}: ${d.focus}</strong><ul>${(d.tasks || []).map((t, i) => html`<li key=${i}>${t}</li>`)}</ul></li>`)}</ol></div>
+          <div class="card pad stack"><h2>Ask them</h2><ul class="gr-ask">${(pack.questions_to_ask || []).map((q, i) => html`<li key=${i}>${q}</li>`)}</ul></div>
+          <div class="card pad stack"><h2>5-day plan</h2><ol class="gr-days-list">${(pack.prep_plan || []).map((d) => html`<li key=${d.day}>
+            <span class="gr-day-n">Day ${d.day}</span><div><strong>${d.focus}</strong><ul>${(d.tasks || []).map((t, i) => html`<li key=${i}>${t}</li>`)}</ul></div></li>`)}</ol></div>
         </div>
         <${Practice} jobId=${jobId} question=${question} onAttempt=${addAttempt} />` : null}
       ${hist && (hist.attempts || []).length ? html`<div class="gr-grid">

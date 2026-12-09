@@ -68,7 +68,7 @@ function ContactRow({ c, onChanged }) {
       : RELATION_LABEL[c.relation] || c.relation}</td>
     <td class="ref-notes" data-label="Notes">${edit ? html`<input class="input input-sm" value=${notes} onInput=${(e) => setNotes(e.currentTarget.value)} aria-label="Notes" />`
       : html`<span class="small muted">${c.notes}</span>`}</td>
-    <td class="ref-actions"><div class="row gap">
+    <td class="ref-actions"><div class="row gap ref-actions-in">
       ${safeUrl(c.linkedin_url) ? html`<a class="btn btn-sm" href=${safeUrl(c.linkedin_url)} target="_blank" rel="noopener noreferrer" aria-label=${`${c.name} on LinkedIn`}><${Icon} name="external" size=${14} /></a>` : null}
       ${edit ? html`<${Button} size="sm" icon="check" onClick=${save}>Save</${Button}>` : html`<${Button} size="sm" onClick=${() => setEdit(true)}>Edit</${Button}>`}
       <${Button} size="sm" icon="trash" aria-label=${`Delete ${c.name}`} onClick=${remove} />

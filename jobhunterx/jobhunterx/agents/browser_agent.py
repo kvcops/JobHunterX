@@ -460,20 +460,16 @@ _BU_PROFILE_FILE = _BASE_DIR / "data" / "browser_use_profiles.json"
 
 
 def _country_code(country: str) -> Optional[str]:
-    """'India' -> 'in' for the cloud browser's proxy (from the country names Babel ships; None when unknown)."""
+    """'India' -> 'in' for the cloud browser's proxy (country names from phonenumbers, already a dependency;
+    None when unknown)."""
     name = (country or "").strip().lower()
     if not name:
         return None
     if len(name) == 2 and name.isalpha():
         return name
-    try:
-        from babel import Locale
-        for code, label in Locale("en").territories.items():
-            if len(code) == 2 and code.isalpha() and label.lower() == name:
-                return code.lower()
-    except Exception:
-        pass
-    return None
+    from ..utils.phone import region_of
+    region = region_of(name)
+    return region.lower() if region else None
 
 
 async def _cloud_profile_id(key: str, owner: str) -> Optional[str]:

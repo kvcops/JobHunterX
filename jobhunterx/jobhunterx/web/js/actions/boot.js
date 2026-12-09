@@ -17,9 +17,18 @@ export function initRouting() {
     const prev = getState().route;
     const apply = () => setState((s) => ({ ...s, route }));
     if (prev.page !== route.page && getState().app.phase === 'ready') withTransition(apply); else apply();
+    if (prev.page !== route.page) resetScroll();
     onRoute(route);
   });
   onRoute(getState().route);
+}
+// A new page opens at its top: without this a phone keeps the last page's scroll and the new page starts mid-way,
+// under the sticky top bar.
+function resetScroll() {
+  requestAnimationFrame(() => {
+    window.scrollTo(0, 0);
+    for (const el of document.querySelectorAll('.page-scroll, .main, main')) el.scrollTop = 0;
+  });
 }
 function onRoute(route) {
   if (route.jobId) loadDetail(route.jobId);

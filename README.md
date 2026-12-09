@@ -78,6 +78,7 @@ writes an honest one-page resume, a cover letter and a CV for you — and then a
 
 | Start here | Under the hood | For developers |
 |:--|:--|:--|
+| 🆕 [What's new](#-whats-new) | 🔁 [The daily loop](#-whats-new) | 🌐 [Free CDNs](#-whats-new) |
 | 🇮🇳 [Built for Indian job seekers](#-built-for-indian-job-seekers) | 📡 [Chance to be seen](#-chance-to-be-seen-reach) | 📐 [Architecture](#-architecture) |
 | ⚡ [Quickstart — one command](#-quickstart) | 🧠 [How matching works](#-how-matching-works) | 🔌 [API reference](#-api-reference) |
 | 🗺️ [The whole journey](#️-the-whole-journey) | 📄 [Resume vs CV vs cover letter](#-resume-vs-cv-vs-cover-letter) | 🧪 [Testing](#-testing) |
@@ -86,6 +87,60 @@ writes an honest one-page resume, a cover letter and a CV for you — and then a
 | 🎨 [Resume styles & AI editor](#-resume-styles--the-ai-editor) | 🖥️ [Download the desktop app](#️-download-the-desktop-app) | |
 
 </details>
+
+<br/>
+<div align="center"><img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.gif" width="100%" height="4px"/></div>
+<br/>
+
+## 🆕 What's new
+
+The app used to stop at "here are jobs, go apply". For a fresher or a 2-year developer that is not the hard part —
+**getting replies and passing interviews is**. So JobHunterX is now a daily coach: one place that tells you what to do
+today, who can refer you, what to build so recruiters reply, and how to prepare for the interview. Everything below is
+**free and needs no new account or service** (no Telegram, no email bot, no paid API).
+
+### 🔁 The daily loop
+
+| Feature | Where | What it does for you |
+|:--|:--|:--|
+| ⚡ **Today** (new home page) | `#/today` | One ranked list of what to do now: interviews to prep, follow-ups that are due, referral asks, fresh roles to apply to. A 5-step checklist gets a first-timer to the first application. Weekly numbers: applied, replies, **interviews per 10 applications**. |
+| 🧭 **Next step on every job** | Discover cards + job drawer | Each job gets one clear action: *Apply now*, *Get a referral first*, *Build proof first*, *Follow up*, *Prep interview* or *Skip*. Postings 45+ days old (not re-verified as live on the employer's own board) are marked **Skip — probably filled**. |
+| 📬 **Paste a reply** | Today → "Got a reply?" | Paste a recruiter email or message. It is read **in the app**, matched to your application, and the status (rejected / interview / offer…) is updated. Nothing is sent anywhere. |
+| ⏰ **Follow-ups** | Today + job drawer | The first follow-up is due 7 days after applying, a second one at least 5 days later, never a third. A short, honest draft is written for you to copy. |
+| 🤝 **Referrals** | `#/referrals` | Keep alumni, ex-colleagues and friends; **import your LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data). For each job it shows who you know at that company and tracks each ask: *to ask → asked → referred → interview*. |
+
+### 🌱 Grow
+
+| Feature | Where | What it does for you |
+|:--|:--|:--|
+| ✨ **Proof of work coach** | `#/coach` | Reads **your own** target jobs and finds the missing skills that block the most of them ("prove AWS + Kubernetes → 7 more jobs fit"). Writes a 2-week project plan with a checklist; when done, the project goes into your profile with its link. |
+| 🎤 **Interview prep** | job drawer → *Prepare for the interview* | A pack per job: likely technical questions from the job's own skills, "defend your resume" questions tied to your real claims, behavioural questions, questions to ask them, and a 5-day plan. Shows how that company interviews (DSA-heavy or not) when it is in the researched watchlist. |
+| 🎯 **Mock practice** | Interview page | Type an answer, get a 1–5 score, what was good, what was missing and an outline of a strong answer. Your weakest topics are ranked so you know what to revise. |
+| 📊 **Market insights** | `#/market` | Salary bands by title and experience, skills asked in jobs like yours, which skills pay more, who is hiring at your level (30 / 90 days), notice-period demand — counted from the postings your searches found, **with sample sizes everywhere** and nothing shown below 3 postings. |
+
+### 🛠️ Fixes and upgrades
+
+* 🔎 **Discover keeps your results.** Before, pressing *Search now* again switched the list to "this search only", so
+  earlier results seemed to vanish. Now every job a search sees is remembered (a new `job_runs` table), the list stays
+  on **All**, and jobs from the latest search get a **New this search** tag.
+* 🌐 **Free CDNs, no keys.** On a server, Preact, htm and three.js load from **jsDelivr**, then **esm.sh**
+  (Cloudflare's network), then the app's own copy — always one source per library set, so there is never a second
+  copy of Preact. On your own computer the local copy is used. `ASSET_CDN=off` turns CDNs off (strict CSP).
+* 🤖 **AI models refreshed** (Gemini untouched): Kilo's free models are now `nemotron-3.5-lightning:free`,
+  `nemotron-3-ultra-550b-a55b:free` and `meta/muse-ember-1.1:free`; LLM7 uses its `fast` / `default` selectors instead
+  of fixed model names; NVIDIA and Groq models that were switched off (HTTP 410) are gone. A model that answers
+  "end of life" is rested for 12 h instead of being retried, and LLM7's "retry in N seconds" is respected.
+* 💬 **Better prompts** for every agent: clearer rules, no made-up numbers in resumes, answers checked against your
+  real profile.
+* 🧩 **Smaller, cleaner front end:** the big files (`world3d.js`, `actions.js`, `ui.js`, `discover.js`, `styles.css`)
+  are split into folders (`views/world3d/`, `actions/`, `components/ui/`, `views/discover/`, `styles/`); the old file
+  names still work as barrels.
+* 📱 **Phones:** a bottom tab bar (Today · Discover · Documents · Tracker · More), labelled card layouts for wide tables,
+  pages open at the top when you switch tabs, and better colour contrast (WCAG AA).
+
+> ⚠️ **Updating a server:** restart the app after pulling (the **Deploy to VPS** workflow does this for you). If only the
+> files change and the old process keeps running, the login page loses its styles (`/styles/*.css` is answered with the
+> login page).
 
 <br/>
 <div align="center"><img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.gif" width="100%" height="4px"/></div>
@@ -199,6 +254,8 @@ flowchart LR
 | 6️⃣ | Press **Auto-apply** | Checks your documents → writes the missing ones → opens the browser agent **inside the app** |
 | 7️⃣ | Watch (or take over) | The agent fills the form; you can stop, take over, continue or finish it yourself |
 | 8️⃣ | Relax 😌 | The job moves to **Applied** in your tracker |
+| 🔁 | Open **Today** each day | Follow-ups, referral asks and interview prep come to you in order; paste any recruiter reply to update the status |
+| 🌱 | Use **Proof of work**, **Interview** and **Market** | Build the one project that unlocks the most jobs, practise for each interview, and see what pays |
 
 <br/>
 <div align="center"><img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.gif" width="100%" height="4px"/></div>
@@ -972,6 +1029,7 @@ SECRET_KEY=a-long-random-text      # encrypts users' saved keys; keep it the sam
 
 | Setting | Default | What it means |
 |:--|:--|:--|
+| `ASSET_CDN` | `auto` | Load Preact / htm / three.js from free CDNs (jsDelivr → esm.sh) on a server, local copy as fallback. `off` = local only |
 | `APPLY_WITH_COVER_LETTER` | `true` | Write and attach a cover letter when applying |
 | `APPLY_WITH_CV` | `true` | Write and attach your CV when a form asks for one |
 | `BROWSER_MAX_STEPS` | `40` | Most steps per Auto-apply run |
@@ -1003,7 +1061,7 @@ jobhunterx/jobhunterx/
 ├── generation/      # 📝 Resume / CV / cover letter, fact-checking, styles.py, chat_edit.py (AI editor), PDF rendering
 ├── templates/       # 🧾 Jinja2 + xhtml2pdf templates shared by every style
 ├── services/        # 🧩 Orchestration: search runs, watchlist watcher, company monitors, jobs, documents, profiles,
-│                    #    auto-apply kit, agents office
+│                    #    auto-apply kit, agents office, today, followups, inbox, referrals, coach, interview, market
 ├── agents/
 │   ├── browser_agent.py   # 🤖 Auto-apply session: steps, stop / take over / continue / close
 │   ├── browser_worker.py  # 🧵 One long-lived thread that owns the browser
@@ -1014,7 +1072,8 @@ jobhunterx/jobhunterx/
 ├── auth.py          # 🔐 Login, sign-up, sessions, per-user encrypted keys (prod mode)
 ├── api/             # 🔌 FastAPI routes, WebSockets (/ws events, /ws/browser live view), rate limiting
 ├── config/          # ⚙️ Settings, model catalog & limits, LLM router, OpenAI-compatible client, app state
-└── web/             # 🎨 Preact + htm UI with bundled fonts — no build step
+└── web/             # 🎨 Preact + htm UI, no build step: js/{actions,components/ui,views/{discover,world3d,other},lib,state}/,
+                     #    styles/ (split CSS), css/loop.css + css/growth.css (new pages), lib/vendor.js (CDN loader)
 ```
 
 * 🚀 **One command to run it:** `start.ps1` / `start.bat` (Windows) and `start.sh` (macOS / Linux) set up uv, the venv and packages, check that everything loads, start the app, and open the browser only once it answers.
@@ -1037,11 +1096,14 @@ The full contract (REST + WebSocket) is in [`jobhunterx/docs/API.md`](jobhunterx
 | 🔑 Setup | `GET /api/setup` (which keys are set), `POST /api/setup/test-key` (one free call to check a key) |
 | 🔎 Searches | `POST /api/searches`, `GET /api/searches/current`, `GET /api/searches/{id}`, `POST /api/searches/{id}/cancel` |
 | 🏢 Watchlist | `GET /api/watchlist?scope=mine` or `scope=all`, `POST /api/watchlist/check` |
-| 💼 Jobs | `GET /api/jobs` (views incl. `fresh`, `safety_net`; sorts `chance` · `score` · `reach` · `recent`), `GET /api/jobs/{id}`, `PUT/DELETE /api/jobs/{id}/saved`, `PATCH /api/jobs/{id}`, `POST /api/jobs/{id}/verify`, `POST /api/jobs/{id}/rescore` |
+| 💼 Jobs | `GET /api/jobs` (each job carries `next_action` and `first_seen_at`; views incl. `fresh`, `safety_net`; sorts `chance` · `score` · `reach` · `recent`), `GET /api/jobs/{id}`, `PUT/DELETE /api/jobs/{id}/saved`, `PATCH /api/jobs/{id}`, `POST /api/jobs/{id}/verify`, `POST /api/jobs/{id}/rescore` |
 | 📝 Documents | `POST /api/jobs/{id}/documents`, `POST /api/documents/cv`, `GET /api/documents`, `GET/PATCH /api/documents/{id}`, `GET /api/documents/{id}/pdf[?style=]` |
 | 📈 Results | `PATCH /api/jobs/{id}` with `channel`, `human_path`, `event` · `GET /api/outcomes` (interviews per 10, per route, diagnosis) |
 | 🎨 Styles & AI editor | `GET /api/document-styles`, `PATCH /api/documents/{id}/style`, `POST /api/documents/{id}/chat` (returns a proposal; nothing is saved) |
 | 🤖 Auto-apply | `POST /api/jobs/{id}/apply`, `GET /api/apply/current`, `POST /api/apply/{job_id}/stop · take-over · release · continue · close · done`, `WS /ws/browser` |
+| ⚡ Daily loop | `GET /api/today`, `GET/POST /api/applications/{id}/followup`, `POST /api/applications/{id}/followup/draft`, `POST /api/inbox/classify`, `POST /api/inbox/apply` |
+| 🤝 Referrals | `GET/POST /api/referrals/contacts`, `PATCH/DELETE /api/referrals/contacts/{id}`, `POST /api/referrals/import` (LinkedIn CSV), `GET/POST /api/referrals/asks`, `PATCH/DELETE /api/referrals/asks/{id}`, `GET /api/referrals/paths/{job_id}` |
+| 🌱 Grow | `GET /api/coach`, `POST /api/coach/plan`, `POST /api/coach/plan/{id}/complete`, `GET /api/interview/{job_id}`, `POST /api/interview/{job_id}/pack`, `POST /api/interview/{job_id}/answer`, `GET /api/market` |
 | ⚙️ System | settings, providers, models, usage, database health / repair / backup, interventions, reset |
 | 📡 Live events (`WS /ws`) | `search.run`, `search.progress` (real done / total per stage), `search.activity`, `search.job`, `watch.status`, `watch.done`, `job.updated`, `document.status`, `profile.upload`, `apply.session` |
 
