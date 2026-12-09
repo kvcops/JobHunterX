@@ -21,16 +21,16 @@ function SkillsTable({ a }) {
       <span class="muted small">From your last ${a.jobs_analysed} good / stretch / strong jobs · ${a.jobs_blocked} miss at least one required skill · ${a.jobs_clear} miss none</span>
     </div>
     ${a.best_pair ? html`<${Notice} tone="info">Proving <strong>${a.best_pair.skills.join(' + ')}</strong> together would clear every missing required skill in <strong>${a.best_pair.jobs_unlocked}</strong> of these jobs.</${Notice}>` : null}
-    <div class="gr-table-wrap"><table class="gr-table">
+    <div class="gr-table-wrap"><table class="gr-table gr-stack">
       <thead><tr><th>Skill</th><th>Your evidence</th><th class="num" title="Jobs that list it as required">Jobs asking</th>
         <th class="num" title="Jobs where it is a missing required skill">Missing in</th>
         <th title="Jobs with no missing required skill left if you prove only this one">Jobs unlocked</th></tr></thead>
       <tbody>${rows.map((r) => html`<tr key=${r.key}>
-        <td><strong>${r.skill}</strong>${r.jobs_mandatory ? html` <span class="muted small">(mandatory in ${r.jobs_mandatory})</span>` : null}
+        <td class="gr-cell-head"><strong>${r.skill}</strong>${r.jobs_mandatory ? html` <span class="muted small">(mandatory in ${r.jobs_mandatory})</span>` : null}
           ${r.related_via ? html`<div class="muted small">related: ${r.related_via}</div>` : null}</td>
-        <td><${Badge} tone=${EVIDENCE_TONE[r.evidence] || 'neutral'}>${r.evidence_label}</${Badge}></td>
-        <td class="num mono">${r.jobs_requiring}</td><td class="num mono">${r.jobs_missing}</td>
-        <td><${UnlockBar} value=${r.jobs_unlocked} max=${max} /></td></tr>`)}</tbody>
+        <td data-label="Evidence"><${Badge} tone=${EVIDENCE_TONE[r.evidence] || 'neutral'}>${r.evidence_label}</${Badge}></td>
+        <td class="num mono" data-label="Jobs asking">${r.jobs_requiring}</td><td class="num mono" data-label="Missing in">${r.jobs_missing}</td>
+        <td data-label="Unlocked"><${UnlockBar} value=${r.jobs_unlocked} max=${max} /></td></tr>`)}</tbody>
     </table></div>
     <p class="muted small">"Only listed" skills are on your resume without a job or project behind them — recruiters can't see proof.</p>
   </div>`;
@@ -90,7 +90,7 @@ function PlanView({ rec, onChange }) {
     <p>${p.why}</p>
     <div class="row gap wrap">${(rec.evidence || []).map((e) => html`<span class="fact" key=${e.skill}>
       <strong>${e.skill}</strong> · ${e.jobs_requiring} jobs ask · unlocks ${e.jobs_unlocked}</span>`)}</div>
-    ${(rec.notes || []).length ? html`<${Notice} tone="warning">${rec.notes.join(' ')}</${Notice}>` : null}
+    ${(rec.notes || []).length ? html`<${Notice} tone="warning">${rec.notes.length === 1 ? rec.notes[0] : html`<ul class="gr-notes">${rec.notes.map((n) => html`<li key=${n}>${n}</li>`)}</ul>`}</${Notice}>` : null}
     <${Milestones} plan=${p} planId=${rec.id} />
     <div class="gr-grid">
       <div><h3>Deliverables</h3><ul>

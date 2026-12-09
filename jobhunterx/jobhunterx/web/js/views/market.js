@@ -29,7 +29,7 @@ function Ctc({ c, minN }) {
   return html`<div class="card pad stack">
     <h2>Your CTC vs the market</h2>
     ${c.status === 'ok' ? html`<p class="muted small">Compared with ${c.market.n} ${c.scope} (median ${lpa(c.market.p50)}, middle half ${lpa(c.market.p25)}–${lpa(c.market.p75)}).</p>` : html`<${NotEnough} minN=${minN} what="postings like your titles" />`}
-    <ul>${line('Current CTC', c.current, c.current_lpa)}${line('Expected CTC', c.expected, c.expected_lpa)}</ul>
+    <ul class="gr-ctc">${line('Current CTC', c.current, c.current_lpa)}${line('Expected CTC', c.expected, c.expected_lpa)}</ul>
   </div>`;
 }
 
@@ -83,9 +83,9 @@ export function MarketView() {
           <div class="row gap wrap">${np.buckets.map((b) => html`<span class="fact" key=${b.bucket}>${b.bucket}: <strong>${b.jobs}</strong></span>`)}</div></div>
         ${(m.watchlist_early_career || []).length ? html`<div class="card pad stack"><h2>Researched employers that hire early-career</h2>
           <p class="muted small">From the hand-researched watchlist (pay signals are research notes, not computed).</p>
-          <div class="gr-table-wrap"><table class="gr-table"><thead><tr><th>Company</th><th>Titles seen</th><th>Pay signal</th><th>DSA rounds</th></tr></thead>
-          <tbody>${m.watchlist_early_career.map((c) => html`<tr key=${c.company}><td>${c.company} ${c.hires_early_career === 'yes' ? html`<${Badge} tone="success">hires 1–3 yr</${Badge}>` : null}</td>
-            <td class="small">${(c.role_titles_seen || []).join(', ')}</td><td class="small">${c.pay_signal}</td><td class="small">${c.dsa_heavy_interviews}</td></tr>`)}</tbody></table></div></div>` : null}
+          <div class="gr-table-wrap"><table class="gr-table gr-table-wide gr-stack"><thead><tr><th>Company</th><th>Titles seen</th><th>Pay signal</th><th>DSA rounds</th></tr></thead>
+          <tbody>${m.watchlist_early_career.map((c) => html`<tr key=${c.company}><td class="gr-cell-head">${c.company} ${c.hires_early_career === 'yes' ? html`<${Badge} tone="success">hires 1–3 yr</${Badge}>` : null}</td>
+            <td class="small" data-label="Titles">${(c.role_titles_seen || []).join(', ')}</td><td class="small" data-label="Pay signal">${c.pay_signal}</td><td class="small" data-label="DSA rounds">${c.dsa_heavy_interviews}</td></tr>`)}</tbody></table></div></div>` : null}
       ` : null}
     </div></div>
   </div>`;

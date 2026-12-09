@@ -214,7 +214,7 @@
   .nav-sheet-list .nav-count { margin-left: auto; }
 
   /* Discover: the tabs and filter stay in reach while the list scrolls */
-  .results-head { position: sticky; top: var(--top-h); z-index: 6; margin: 0 -14px; padding: var(--sp-2) 14px;
+  .results-head { position: sticky; top: var(--top-h); z-index: 6; margin: 0; padding: var(--sp-2) 0;
     background: color-mix(in srgb, var(--card-solid) 94%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
     border-bottom: 1px solid var(--line); }
 }

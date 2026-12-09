@@ -80,7 +80,7 @@ export function RunStrip({ onOverview }) {
       <span class="run-strip-counts"><strong><${CountUp} value=${run.counts.recommended} /></strong> fit · <${CountUp} value=${run.counts.scored} /> analysed</span>
     </div>
     <div class=${`beam-bar ${active ? 'is-active' : ''}`}><div style=${{ width: `${pct}%` }}></div></div>
-    ${last ? html`<div class="run-strip-now" key=${last.id}><span class=${`k-dot k-${last.kind}`}></span>${last.message}</div>` : null}
+    ${last ? html`<div class="run-strip-now" key=${last.id}><span class=${`k-dot k-${last.kind}`}></span><span class="run-strip-msg" title=${last.message}>${last.message}</span></div>` : null}
   </button>`;
 }
 

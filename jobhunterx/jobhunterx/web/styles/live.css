@@ -4,7 +4,8 @@
 .k-good, .k-done { --k: var(--success); } .k-reject { --k: var(--danger); } .k-warn { --k: var(--warning); } .k-info { --k: var(--info); } .k-work { --k: var(--accent); }
 .k-dot.k-good, .k-dot.k-done, .k-dot.k-reject, .k-dot.k-warn, .k-dot.k-info, .k-dot.k-work { background: var(--k); }
 .run-strip-now { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: .76rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: blurIn .45s var(--ease); }
-.run-strip-now span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.run-strip-now .k-dot { flex: none; }
+.run-strip-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .elapsed { font-family: var(--mono); font-feature-settings: "tnum"; letter-spacing: 0; }
 
 .mission.live { justify-content: flex-start; overflow: hidden; padding: 22px 26px 18px; gap: 16px; }

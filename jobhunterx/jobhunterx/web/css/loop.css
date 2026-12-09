@@ -172,3 +172,25 @@
   .ref-table td[data-label]::before { content: attr(data-label); flex: none; width: 76px; font-size: var(--fs-xs); color: var(--text-3); padding-top: 2px; }
   .ref-table td.ref-actions { padding-top: var(--sp-2); }
 }
+
+/* --- polish pass: referrals form + table, inbox result --- */
+@media (min-width: 900px) {
+  .ref-form { grid-template-columns: 1.1fr 1.1fr .9fr 1fr 1.3fr auto; }
+  .ref-form > .btn { width: auto; white-space: nowrap; padding-inline: var(--sp-4); }
+}
+.ref-table td { vertical-align: middle; }
+.ref-table td:first-child strong { color: var(--ink); font-weight: 500; }
+.ref-actions { text-align: right; width: 1%; }
+.ref-actions-in { justify-content: flex-end; flex-wrap: nowrap; }
+.ref-ask a { color: var(--ink); font-weight: 500; }
+.ref-col > .row { padding-bottom: var(--sp-1); border-bottom: 1px solid var(--line); }
+.today-inbox-result { padding: var(--sp-3); border-radius: var(--radius-sm); background: var(--card-hi); border: 1px solid var(--line);
+  animation: jhx-rise .25s var(--ease) both; }
+@keyframes jhx-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .today-inbox-result { animation: none; } }
+@media (max-width: 640px) {
+  .ref-form { grid-template-columns: 1fr 1fr; }
+  .ref-form > .btn { grid-column: 1 / -1; }
+  .ref-actions { text-align: left; width: auto; }
+  .ref-actions-in { justify-content: flex-start; }
+}
