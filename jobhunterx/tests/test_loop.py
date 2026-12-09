@@ -292,9 +292,9 @@ def test_today_queue_ranks_fresh_first_and_counts():
         p = posting(id="t_app", hours=24 * 12, url="https://boards.greenhouse.io/acme/app")
         await storage.save_job(p, match(), None)
         await storage.set_tracking("t_app", "applied")
-        await storage.set_outcome("t_app", {"applied_at": (datetime.now(timezone.utc) - timedelta(days=9)).isoformat(),
+        await storage.set_outcome("t_app", {"applied_at": (NOW - timedelta(days=9)).isoformat(),
                                             "events": [], "channel": "own_site"})
-        return await today.build()
+        return await today.build(now=NOW)          # the test's own clock: postings are dated from NOW
     out = _run(go())
     kinds = [(i["type"], i["job"]["id"]) for i in out["items"]]
     apply_ids = [j for k, j in kinds if k == "apply_now"]
