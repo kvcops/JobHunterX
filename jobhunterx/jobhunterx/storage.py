@@ -63,9 +63,45 @@ CREATE TABLE IF NOT EXISTS company_monitors (
     status TEXT NOT NULL, data_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_company_monitors_person ON company_monitors(person_id);
+-- Every search run a job was found in. jobs.run_id only keeps the LATEST run, so a job found again by a new search
+-- used to vanish from the older run's list; this keeps the full membership (v6).
+CREATE TABLE IF NOT EXISTS job_runs (
+    job_id TEXT NOT NULL, run_id TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (job_id, run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_job_runs_run ON job_runs(run_id);
+CREATE TABLE IF NOT EXISTS referral_contacts (
+    id TEXT PRIMARY KEY, person_id TEXT, name TEXT NOT NULL, company TEXT NOT NULL DEFAULT '',
+    company_key TEXT NOT NULL DEFAULT '', relation TEXT NOT NULL DEFAULT 'other', linkedin_url TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '', position TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual', connected_on TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_referral_contacts_person ON referral_contacts(person_id, company_key);
+CREATE TABLE IF NOT EXISTS referral_asks (
+    id TEXT PRIMARY KEY, person_id TEXT, contact_id TEXT NOT NULL, job_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'to_ask', asked_at TEXT, follow_ups INTEGER NOT NULL DEFAULT 0, last_follow_up_at TEXT,
+    notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE(person_id, contact_id, job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_referral_asks_person ON referral_asks(person_id, status);
+CREATE TABLE IF NOT EXISTS coach_plans (
+    id TEXT PRIMARY KEY, person_id TEXT, status TEXT NOT NULL, data_json TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_coach_plans_person ON coach_plans(person_id);
+CREATE TABLE IF NOT EXISTS interview_packs (
+    id TEXT PRIMARY KEY, person_id TEXT, job_id TEXT NOT NULL, profile_hash TEXT NOT NULL,
+    data_json TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_interview_packs_job ON interview_packs(person_id, job_id);
+CREATE TABLE IF NOT EXISTS interview_attempts (
+    id TEXT PRIMARY KEY, person_id TEXT, job_id TEXT NOT NULL, topic TEXT, score INTEGER,
+    data_json TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_interview_attempts_job ON interview_attempts(person_id, job_id);
 """
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 6          # v5: referral contacts/asks, coach plans, interview packs/attempts; v6: job_runs membership
 # Tables whose rows belong to one person (a "profile" in the UI). Every query on them is scoped.
 _PERSON_TABLES = ("profiles", "jobs", "documents", "search_runs")
 
@@ -117,6 +153,11 @@ async def migrate() -> None:
                 await db.execute("INSERT INTO people (id, name, created_at, last_used_at) VALUES (?, ?, ?, ?)", (pid, name, _now(), _now()))
             for table in _PERSON_TABLES:
                 await db.execute(f"UPDATE {table} SET person_id = ? WHERE person_id IS NULL", (pid,))
+        # v6: run membership. Backfill from the one run each job remembers, and drop links to deleted jobs.
+        await db.execute("INSERT OR IGNORE INTO job_runs (job_id, run_id, seen_at) "
+                         "SELECT id, run_id, COALESCE(updated_at, created_at, ?) FROM jobs WHERE run_id IS NOT NULL AND run_id != ''",
+                         (_now(),))
+        await db.execute("DELETE FROM job_runs WHERE job_id NOT IN (SELECT id FROM jobs)")
         await db.execute("INSERT INTO schema_meta (key, value) VALUES ('version', ?) "
                          "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(SCHEMA_VERSION),))
         await db.commit()
@@ -162,6 +203,7 @@ _OWNED = {
     "run": "SELECT person_id FROM search_runs WHERE id = ?",
     "apply": "SELECT person_id FROM apply_sessions WHERE job_id = ?",
     "person": "SELECT id FROM people WHERE id = ?",
+    "plan": "SELECT person_id FROM coach_plans WHERE id = ?",
 }
 
 
@@ -316,7 +358,9 @@ async def delete_person(pid: str) -> None:
     for jid in ids:
         await legacy.delete_job(jid)
     async with _conn() as db:
-        for table in ("profiles", "documents", "search_runs", "apply_sessions", "company_monitors"):
+        for table in ("profiles", "documents", "search_runs", "apply_sessions", "company_monitors",
+                      "referral_contacts", "referral_asks", "coach_plans", "interview_packs",
+                      "interview_attempts"):
             await db.execute(f"DELETE FROM {table} WHERE person_id = ?", (pid,))
         await db.execute("DELETE FROM people WHERE id = ?", (pid,))
         await db.commit()
@@ -385,14 +429,22 @@ async def save_job(job: JobPosting, match: Optional[MatchAssessment], run_id: Op
                     sets = ", ".join(f"{k} = ?" for k in vals)
                     await db.execute(f"UPDATE jobs SET {sets}, run_id = ?, updated_at = ? WHERE id = ?",
                                      (*vals.values(), run_id, _now(), job.id))
+                    await _link_run(db, job.id, run_id)
                     await db.commit()
                     return job.id
             vals.update({"id": job.id, "apply_url_hash": legacy_hash, "status": "discovered", "run_id": run_id, "person_id": pid,
                          "tracking_status": "new", "created_at": _now(), "updated_at": _now()})
             cols = ", ".join(vals)
             await db.execute(f"INSERT INTO jobs ({cols}) VALUES ({', '.join('?' for _ in vals)})", tuple(vals.values()))
+        await _link_run(db, job.id, run_id)
         await db.commit()
     return job.id
+
+
+async def _link_run(db, job_id: str, run_id: Optional[str]) -> None:
+    """Remember that this run found this job (kept even when a later run finds it again)."""
+    if run_id:
+        await db.execute("INSERT OR IGNORE INTO job_runs (job_id, run_id, seen_at) VALUES (?, ?, ?)", (job_id, run_id, _now()))
 
 
 async def update_match(job_id: str, match: MatchAssessment) -> None:
@@ -471,7 +523,7 @@ async def list_rows(where: str = "", params: tuple = (), order: str = "fit_score
                     offset: int = 0) -> list[dict]:
     sql = "SELECT id, company, role, location, apply_url, status, posting_json, match_json, run_id, saved_at, " \
           "tracking_status, verdict, fit_score, reach_score, profile_hash, validation_status, created_at, updated_at, " \
-          "(tailored_pdf IS NOT NULL) AS has_legacy_pdf, (connect_json IS NOT NULL) AS has_kit FROM jobs"
+          "outcome_json, (tailored_pdf IS NOT NULL) AS has_legacy_pdf, (connect_json IS NOT NULL) AS has_kit FROM jobs"
     where, params = _scope(where, params)
     sql += f" WHERE {where}"
     sql += f" ORDER BY {order}, id LIMIT ? OFFSET ?"          # id: a stable order, so pages never overlap or skip
@@ -848,6 +900,91 @@ async def delete_document(doc_id: str) -> bool:
         cur = await db.execute(f"DELETE FROM documents WHERE {where}", params)
         await db.commit()
         return cur.rowcount > 0
+
+
+# ---------------------------------------------------------------------------
+# Growth: proof-of-work plans, interview packs and practice attempts (services/coach.py, services/interview.py).
+# Every row belongs to one person and every query is scoped to the open profile.
+# ---------------------------------------------------------------------------
+
+async def save_coach_plan(plan: dict) -> str:
+    plan["id"] = plan.get("id") or str(uuid.uuid4())
+    plan["updated_at"] = _now()
+    plan.setdefault("created_at", plan["updated_at"])
+    async with _conn() as db:
+        where, params = _scope("id = ?", (plan["id"],))
+        cur = await db.execute(f"UPDATE coach_plans SET status = ?, data_json = ?, updated_at = ? WHERE {where}",
+                               (plan.get("status", "active"), json.dumps(plan, default=str), plan["updated_at"], *params))
+        if cur.rowcount == 0:
+            await db.execute("INSERT INTO coach_plans (id, person_id, status, data_json, created_at, updated_at) "
+                             "VALUES (?, ?, ?, ?, ?, ?)",
+                             (plan["id"], active_person(), plan.get("status", "active"), json.dumps(plan, default=str),
+                              plan["created_at"], plan["updated_at"]))
+        await db.commit()
+    return plan["id"]
+
+
+async def get_coach_plan(plan_id: str) -> Optional[dict]:
+    where, params = _scope("id = ?", (plan_id,))
+    async with _conn() as db:
+        row = await (await db.execute(f"SELECT data_json FROM coach_plans WHERE {where}", params)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+async def list_coach_plans(limit: int = 20) -> list[dict]:
+    where, params = _scope()
+    async with _conn() as db:
+        rows = await (await db.execute(f"SELECT data_json FROM coach_plans WHERE {where} ORDER BY created_at DESC LIMIT ?",
+                                       (*params, limit))).fetchall()
+    return [json.loads(r[0]) for r in rows]
+
+
+async def job_row_scoped(job_id: str) -> Optional[dict]:
+    """The job, only when it belongs to the open profile (a job id of another profile answers like a missing one)."""
+    where, params = _scope("id = ?", (job_id,))
+    async with _conn() as db:
+        db.row_factory = aiosqlite.Row
+        row = await (await db.execute(f"SELECT * FROM jobs WHERE {where}", params)).fetchone()
+    return dict(row) if row else None
+
+
+async def get_interview_pack(job_id: str, profile_hash: Optional[str] = None) -> Optional[dict]:
+    """The pack for this job and profile version (or, without a version, the newest one)."""
+    cond, extra = ("job_id = ? AND profile_hash = ?", (job_id, profile_hash)) if profile_hash else ("job_id = ?", (job_id,))
+    where, params = _scope(cond, extra)
+    async with _conn() as db:
+        row = await (await db.execute(f"SELECT data_json FROM interview_packs WHERE {where} ORDER BY created_at DESC LIMIT 1",
+                                      params)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+async def save_interview_pack(job_id: str, profile_hash: str, pack: dict) -> None:
+    pid = active_person()
+    key = f"{pid or ''}:{job_id}:{profile_hash}"
+    async with _conn() as db:
+        await db.execute("INSERT OR REPLACE INTO interview_packs (id, person_id, job_id, profile_hash, data_json, created_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (key, pid, job_id, profile_hash, json.dumps(pack, default=str), _now()))
+        await db.commit()
+
+
+async def add_interview_attempt(job_id: str, attempt: dict) -> dict:
+    attempt["id"] = str(uuid.uuid4())
+    attempt["created_at"] = _now()
+    async with _conn() as db:
+        await db.execute("INSERT INTO interview_attempts (id, person_id, job_id, topic, score, data_json, created_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (attempt["id"], active_person(), job_id, attempt.get("topic", ""), attempt.get("score"),
+                          json.dumps(attempt, default=str), attempt["created_at"]))
+        await db.commit()
+    return attempt
+
+
+async def list_interview_attempts(job_id: str, limit: int = 200) -> list[dict]:
+    where, params = _scope("job_id = ?", (job_id,))
+    async with _conn() as db:
+        rows = await (await db.execute(f"SELECT data_json FROM interview_attempts WHERE {where} ORDER BY created_at DESC LIMIT ?",
+                                       (*params, limit))).fetchall()
+    return [json.loads(r[0]) for r in rows]
 
 
 def as_json(obj: Any) -> Any:

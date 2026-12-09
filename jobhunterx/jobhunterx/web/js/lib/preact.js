@@ -1,12 +1,15 @@
-// Single import point for the vendored Preact runtime + htm tagged templates.
+// Single import point for the Preact runtime + htm tagged templates.
+// Loaded from a free key-less CDN when on a server, else (or when the CDN fails) from the vendored copy: see vendor.js.
 // htm escapes all interpolated values: never build markup from strings.
-import { h, render, Fragment, createContext, Component } from '../../vendor/preact.module.js';
-import htm from '../../vendor/htm.module.js';
+import { loadPreact } from './vendor.js';
+
+const { mods, source } = await loadPreact();
+const { h, render, Fragment, createContext, Component } = mods.preact;
+const htm = mods.htm.default;
+export const vendorSource = source;
 
 export { h, render, Fragment, createContext };
-export {
-  useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useReducer, useId, useContext,
-} from '../../vendor/hooks.module.js';
+export const { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useReducer, useId, useContext } = mods.hooks;
 
 export const html = htm.bind(h);
 

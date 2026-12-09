@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     # --- Production mode (APP_ENV=prod): login page, users, per-user data and keys ---
     # Not set (or anything else) = the local single-user app, exactly as before: no login at all.
     app_env: str = ""
+    asset_cdn: str = "auto"         # "auto": front-end libraries may load from jsDelivr / esm.sh (no key), local copy as fallback; "off": local only
     desktop: bool = False               # set by the desktop app: one user on this computer, server only on 127.0.0.1
     admin_username: str = ""            # the admin account; created / updated from these on every start
     admin_password: str = ""

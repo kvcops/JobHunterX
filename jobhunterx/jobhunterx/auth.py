@@ -362,7 +362,7 @@ def _failed(keys: list[str]) -> None:
 
 _PUBLIC = {"/login", "/login.html", "/js/login.js", "/signup", "/signup.html", "/js/signup.js", "/styles.css", "/favicon.ico",
            "/healthz", "/api/auth/login", "/api/auth/signup", "/api/auth/me", "/sw.js", "/service-worker.js"}
-_PUBLIC_PREFIX = ("/assets/", "/vendor/fonts/")
+_PUBLIC_PREFIX = ("/assets/", "/vendor/fonts/", "/styles/")   # styles/: the parts styles.css imports
 _SECURITY_HEADERS = [(b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"),
                      (b"referrer-policy", b"same-origin"), (b"cross-origin-opener-policy", b"same-origin"),
                      (b"cross-origin-resource-policy", b"same-origin"),
@@ -388,11 +388,20 @@ def _inline_script_hashes() -> str:
 _SCRIPT_HASHES = _inline_script_hashes()
 
 
+# Free, key-less CDNs the front end may load its pinned libraries from (web/js/lib/vendor.js). Off: local copies only.
+_CDN_HOSTS = "https://cdn.jsdelivr.net https://esm.sh"
+
+
+def _cdn_hosts() -> str:
+    from jobhunterx.config.settings import get_settings
+    return "" if str(getattr(get_settings(), "asset_cdn", "auto")).strip().lower() in ("off", "false", "0", "no") else _CDN_HOSTS
+
+
 def _csp(host: str, https: bool) -> bytes:
     """Only this site's own code runs; pages talk only to this server (also over WebSockets); no framing, no plugins."""
     ws = f"wss://{host}" + ("" if https else f" ws://{host}")
     parts = [
-        "default-src 'self'", f"script-src 'self' {_SCRIPT_HASHES}".strip(),
+        "default-src 'self'", f"script-src 'self' {_cdn_hosts()} {_SCRIPT_HASHES}".strip().replace("  ", " "),
         "style-src 'self' 'unsafe-inline'",              # Preact style attributes
         "img-src 'self' data: blob:", "font-src 'self'", f"connect-src 'self' {ws}", "worker-src 'self' blob:",
         "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'none'",

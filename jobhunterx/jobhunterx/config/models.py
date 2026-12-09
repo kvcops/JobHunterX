@@ -31,43 +31,49 @@ log = get_logger("models")
 
 # rpm / rph / rpd = requests per minute / hour / day; tpm / tpd = tokens per minute / day. None = not limited (or unknown).
 CATALOG: list[dict[str, Any]] = [
-    # Kilo Gateway free pool — no API key, no card. 200 requests/hour per model. Measured Oct 2026 (JSON answers):
-    # kilo-auto/free ~1-2 s, Nemotron 3 Super ~1.2-3 s, Laguna S ~2.7 s, Ling 3.1 Flash ~3.6 s, Nemotron 3 Nano Omni ~3.4 s.
-    # Avoided: thinking models that spend the whole budget reasoning (Step 3.7 Flash, Dots, Apodex, LFM, openrouter/free)
-    # and slow ones (Qwen3.8 27B ~23 s, Nemotron 3.5 Lightning ~20 s). NOTE: every free model here may use prompts for training.
+    # Kilo Gateway free pool — no API key, no card. 200 requests/hour per model per IP. Re-checked 8 Dec 2026 against the live
+    # catalog (GET /api/gateway/models, 475 models) and two rounds of live calls (JSON extraction + a fact-keeping bullet rewrite):
+    #   Nemotron 3.5 Lightning 1.3-1.5 s · Nemotron 3 Nano Omni 1.2-1.8 s · Nemotron 3.5 Super VL 1.2-9 s (cold starts up to ~40 s)
+    #   · Nemotron 3 Ultra 1.7-10 s (one 49 s outlier) · Muse Ember 1.1 1.9-17 s · kilo-auto/free 4-19 s (routes to the above).
+    #   All kept every fact in the rewrite test, twice.
+    # Removed by Kilo (404 "does not exist"): Nemotron 3 Super 120B, Laguna S 2.1, Dots 3 Note, North Mini Code, Xing 4.0.
+    # Left out: Gemma 4 / Particle 1 (429 "rate-limited upstream" on every try; Gemma is dropped app-wide anyway), Flint 1.1 and
+    # LFM 3 (reasoning cannot be switched off; 40-66 s), openrouter/free (unreliable JSON), stealth/* (temporary, unannounced),
+    # meta/muse-ember-1.1 without ":free" and subq-savant (401 PAID_MODEL_AUTH_REQUIRED). The free set rotates often: the live
+    # /models list is checked at startup, so a model Kilo removes is skipped instead of failing every call.
+    # NOTE: every free model here may use prompts for training.
     {"id": "kilo/kilo-auto/free", "name": "Kilo Auto (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Kilo routes each request to a fast free model. ~1-2 s. No key."},
-    {"id": "kilo/nvidia/nemotron-3-super-120b-a12b:free", "name": "Nemotron 3 Super 120B (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Strong MoE (12B active), clean JSON, ~1-3 s. No key."},
-    {"id": "kilo/poolside/laguna-s-2.1:free", "name": "Laguna S 2.1 (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Fast, reliable JSON, ~2.7 s. No key."},
-    # Added 17 Oct 2026 (live JSON test, thinking off): Nemotron 3.5 Super VL 1.2-2.6 s (first call can be a slow cold
-    # start), Dots 3 Note 2-4 s, North Mini Code 2-5 s, Xing 4.0 5-9 s. Ling 3.1 Flash was removed by Kilo. Tried and left
-    # out: Nemotron 3 Ultra (empty answers), Inkling Small (tiny daily limit), Laguna XS (thinks, rate-limited),
-    # Nemotron 3.5 Lightning (70-90 s), LFM 2.5 (400), openrouter/free (unreliable JSON).
+     "note": "Kilo routes each request to a free model (Nemotron today). 4-19 s. No key."},
+    {"id": "kilo/nvidia/nemotron-3.5-lightning:free", "name": "Nemotron 3.5 Lightning (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+     "note": "Fastest free model, clean JSON, kept every fact; ~1.3 s. No key."},
+    {"id": "kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "name": "Nemotron 3 Ultra 550B (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+     "note": "Strongest free model; clean JSON, kept every fact; usually 2-10 s. No key."},
     {"id": "kilo/nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super VL (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Newest Nemotron, clean JSON, ~1-3 s. No key."},
-    {"id": "kilo/dots-studio/dots-3-note-preview:free", "name": "Dots 3 Note (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Preview model, clean JSON, ~2-4 s. No key."},
-    {"id": "kilo/cohere/north-mini-code:free", "name": "North Mini Code (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Small and quick, clean JSON, ~2-5 s. No key."},
-    {"id": "kilo/xingchen-agi/xing4.0-29b-a4b:free", "name": "Xing 4.0 29B (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Small MoE (4B active), ~5-9 s. No key."},
+     "note": "Clean JSON, ~1-9 s; the first call can be a slow cold start. No key."},
     {"id": "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "name": "Nemotron 3 Nano Omni (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Small MoE (3B active), ~3.4 s. No key."},
-    # LLM7.io free tier — no API key, no account. Limits are not published: one request at a time per client, short
-    # per-minute caps and a small daily token quota per client. Re-measured 17 Oct 2026: DeepSeek V4 Pro and MiniMax M3
-    # became paid-only ("Missing API key"); the free ones answer in 10-60 s and sometimes wrongly — so LLM7 is the very
-    # last resort in every chain. Paid-only models are dropped automatically from LLM7's own list (usage_based_only).
-    {"id": "llm7/GLM-5.3-Flash", "name": "GLM 5.3 Flash (LLM7, free)", "provider": "llm7", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Last-resort backup, ~10 s. No key."},
-    {"id": "llm7/DeepSeek-V4-Flash-0731", "name": "DeepSeek V4 Flash (LLM7, free)", "provider": "llm7", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Last-resort backup, slow (30-60 s). No key."},
+     "note": "Small MoE (3B active), ~1.2-1.8 s, kept every fact. No key."},
+    {"id": "kilo/meta/muse-ember-1.1:free", "name": "Muse Ember 1.1 (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+     "note": "Not a Nemotron (keeps the chain alive if NVIDIA's free endpoints are down). Always reasons; 2-17 s. No key."},
+    # LLM7.io free tier — no API key, no account. Re-checked 8 Dec 2026 (GET /v1/models + live calls):
+    # * Both old IDs (GLM-5.3-Flash, DeepSeek-V4-Flash-0731) answer 400 "model_unavailable".
+    # * usage_based_only is NOT enough to tell free from paid: minimax-m3, kimi-k2.7-code and gpt-oss:120b say
+    #   usage_based_only=false but answer 402 "pro_access_required". The free chat models are the tier "turbo" ones
+    #   (gpt-oss:20b, mistral-Nemo-Instruct-2407, gemma4:31b) and they change without notice.
+    # * LLM7's docs say concrete model IDs are being phased out in favour of the selectors "default" (first free model that
+    #   is up), "fast" (lowest latency) and "pro" (paid). So the app calls the selectors, not fragile IDs: LLM7 picks a
+    #   working free model on its side. Free allowance is a per-client token quota ("retry in 3600 seconds" when used up).
+    # Still the very last resort in every chain: one call at a time and a small daily quota.
+    {"id": "llm7/fast", "name": "LLM7 fast selector (LLM7, free)", "provider": "llm7", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
+     "note": "LLM7 picks its lowest-latency free model. Last-resort backup. No key."},
+    {"id": "llm7/default", "name": "LLM7 default selector (LLM7, free)", "provider": "llm7", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
+     "note": "LLM7 picks the first free model that is up. Last-resort backup. No key."},
     # NVIDIA NIM (build.nvidia.com) — free key, 40 requests/minute per ACCOUNT across all models. Chosen from a live test with a
     # real free key on 29 Oct 2026 (JSON extraction + a fact-keeping rewrite, thinking off):
     #   Nemotron 3 Ultra 550B 1-7 s, kept every fact · Nemotron 3.5 Lightning / Bolt ~1 s (fast, but dropped a number when
     #   rewriting, so not used for writing) · GPT-OSS 20B 2-6 s (reasoning effort low) · Nemotron 3 Nano Omni 1.4 s but often
     #   "16/16 requests" busy · MiniMax M3.1 Flash 3-25 s, always thinks a little.
+    # 8 Dec 2026: GPT-OSS 20B (EOL 18 Nov 2026), Muse Glimmer 30B (EOL 24 Nov) and DiffusionGemma 26B (EOL 12 Nov) now answer
+    # 410 Gone on NIM and were removed (the router also rests any model that answers 410 / "end of life" for 12 h).
     # Left out: Nemotron 3 Super, Nemotron Nano 3, Kimi K2.6 (listed, but "Not found for account" on the free key), DeepSeek V4.1
     # Flash, GLM 5.3 Flash, Step 5 (no answer within 150 s), Llama models (not used), Gemma (dropped app-wide).
     {"id": "nim/nvidia/nemotron-3-ultra-550b-a55b", "name": "Nemotron 3 Ultra 550B (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
@@ -81,16 +87,10 @@ CATALOG: list[dict[str, Any]] = [
      "note": "Best writer in the tests: keeps every fact, invents nothing; 1-6 s. Reasoning effort low."},
     {"id": "nim/nvidia/nemotron-3.5-super-vl-120b-a12b", "name": "Nemotron 3.5 Super VL 120B (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Fastest of the strong models (0.8-2.3 s), clean JSON. Thinking off."},
-    {"id": "nim/meta/muse-glimmer-30b", "name": "Muse Glimmer 30B (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Keeps facts, but slow (7-21 s). Backup. Reasoning effort low."},
-    {"id": "nim/google/diffusiongemma-26b-a4b-it", "name": "DiffusionGemma 26B (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Judges well, 3-15 s; adds unused tools when rewriting, so never used for writing. Late backup."},
     {"id": "nim/nvidia/nemotron-3.5-lightning-30b-a3b", "name": "Nemotron 3.5 Lightning 30B (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "3B active, ~1 s, clean JSON. Quick tasks. Thinking off."},
     {"id": "nim/nvidia/nemotron-3.5-bolt-e4b", "name": "Nemotron 3.5 Bolt (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Tiny and ~1 s. Quick tasks only."},
-    {"id": "nim/openai/gpt-oss-20b", "name": "GPT-OSS 20B (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
-     "note": "2-6 s, reliable JSON, keeps facts. Reasoning effort low."},
     {"id": "nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "name": "Nemotron 3 Nano Omni (NIM)", "provider": "nvidia", "rpm": 40, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Fast when free, often busy (503). Backup. Thinking off."},
     # MiniMax M3.1 Flash, tested separately (reasoning effort low): the most thorough job-fit judgments of the three and good
@@ -101,15 +101,13 @@ CATALOG: list[dict[str, Any]] = [
     # Google AI Studio.
     {"id": "gemini/gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite", "provider": "google", "rpm": 15, "rpd": 500, "tpm": 250_000, "tpd": None,
      "note": "Fast (~1 s) and reliable — first choice for every task."},
-    # Groq — production/preview open models (Llama deliberately not used).
+    # Groq — production/preview open models (Llama deliberately not used). Checked 8 Dec 2026 against Groq's deprecations page:
+    # Kimi K2 (kimi-k2-instruct, shut down 10 Oct 2025) and Kimi K2 0905 (shut down 15 Apr 2026) were removed; Groq names
+    # GPT-OSS 120B as their replacement. Qwen3.8 27B is a Groq *preview* model (may be withdrawn at short notice).
     {"id": "groq/openai/gpt-oss-120b", "name": "GPT-OSS 120B", "provider": "groq", "rpm": 30, "rpd": 1000, "tpm": 8000, "tpd": 200_000,
      "note": "Best open reasoning model on Groq; low TPM on the free plan."},
-    {"id": "groq/moonshotai/kimi-k2-instruct-0905", "name": "Kimi K2 (0905)", "provider": "groq", "rpm": 60, "rpd": 1000, "tpm": 10_000, "tpd": 300_000,
-     "note": "Strong writing and instruction following."},
-    {"id": "groq/moonshotai/kimi-k2-instruct", "name": "Kimi K2", "provider": "groq", "rpm": 60, "rpd": 1000, "tpm": 10_000, "tpd": 300_000,
-     "note": "Used if the 0905 build is not on your account."},
     {"id": "groq/qwen/qwen3.8-27b", "name": "Qwen3.8 27B", "provider": "groq", "rpm": 30, "rpd": 1000, "tpm": None, "tpd": None,
-     "note": "Newest Qwen on Groq (replaced Qwen3.6 / Qwen3 32B). Measured 17 Oct 2026: ~0.2 s, clean JSON, no thinking."},
+     "note": "Newest Qwen on Groq (preview; replaced Qwen3.6 / Qwen3 32B). Measured 17 Oct 2026: ~0.2 s, clean JSON, no thinking."},
     {"id": "groq/openai/gpt-oss-20b", "name": "GPT-OSS 20B", "provider": "groq", "rpm": 30, "rpd": 1000, "tpm": 8000, "tpd": 200_000,
      "note": "Fast and light."},
     # Mistral — free-plan limits are per model and per account (Admin console → Limits); these match the
@@ -130,44 +128,46 @@ BY_ID = {m["id"]: m for m in CATALOG}
 # NVIDIA NIM (free key): 40 requests/minute for the whole account — about 2,400 an hour against Kilo's 200 an hour per model —
 # so with a key NIM leads right after Gemini. Without a key these entries are skipped. Thinking is off / low on all of them.
 _NIM_FAST = ["nim/nvidia/nemotron-3.5-lightning-30b-a3b", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
-             "nim/nvidia/nemotron-3.5-bolt-e4b", "nim/openai/gpt-oss-20b", "nim/google/diffusiongemma-26b-a4b-it"]
+             "nim/nvidia/nemotron-3.5-bolt-e4b", "nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
 _NIM_SMART = ["nim/mistralai/mistral-large-4-1t-a52b", "nim/nvidia/nemotron-3-ultra-550b-a55b", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
-              "nim/minimaxai/minimax-m3.1-flash", "nim/openai/gpt-oss-20b", "nim/nvidia/nemotron-3.5-lightning-30b-a3b",
-              "nim/meta/muse-glimmer-30b", "nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "nim/google/diffusiongemma-26b-a4b-it"]
+              "nim/minimaxai/minimax-m3.1-flash", "nim/nvidia/nemotron-3.5-lightning-30b-a3b",
+              "nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
 _NIM_READ = ["nim/mistralai/mistral-large-4-1t-a52b", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b", "nim/nvidia/nemotron-3-ultra-550b-a55b",
-             "nim/openai/gpt-oss-20b", "nim/minimaxai/minimax-m3.1-flash", "nim/nvidia/nemotron-3.5-lightning-30b-a3b",
+             "nim/minimaxai/minimax-m3.1-flash", "nim/nvidia/nemotron-3.5-lightning-30b-a3b",
              "nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
 # writing: only models that never invented a tool in the rewrite test lead; MiniMax (keyword-stuffs rewrites) comes last.
-# DiffusionGemma is never used for writing.
 # Long answers (resume / CV / letter): Mistral Large 4 (187 tok/s, 684 words in 16 s) then Super VL (85 tok/s, 661 words in 9 s),
 # both of which invented nothing. Ultra is left out of writing: it stalled on long prose in the live test.
-_NIM_WRITE = ["nim/mistralai/mistral-large-4-1t-a52b", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b", "nim/openai/gpt-oss-20b",
-              "nim/meta/muse-glimmer-30b", "nim/minimaxai/minimax-m3.1-flash"]
-_KILO_FAST = ["kilo/kilo-auto/free", "kilo/nvidia/nemotron-3-super-120b-a12b:free", "kilo/dots-studio/dots-3-note-preview:free",
-              "kilo/cohere/north-mini-code:free", "kilo/poolside/laguna-s-2.1:free"]
-_KILO_SMART = ["kilo/nvidia/nemotron-3-super-120b-a12b:free", "kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/kilo-auto/free",
-               "kilo/dots-studio/dots-3-note-preview:free", "kilo/poolside/laguna-s-2.1:free", "kilo/xingchen-agi/xing4.0-29b-a4b:free",
+_NIM_WRITE = ["nim/mistralai/mistral-large-4-1t-a52b", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
+              "nim/nvidia/nemotron-3.5-lightning-30b-a3b", "nim/minimaxai/minimax-m3.1-flash"]
+# Kilo (8 Dec 2026): the quick ones first for short tasks, the strong ones first for judgment. Muse Ember is the only free
+# model that is not an NVIDIA Nemotron, so it sits in every Kilo list: one upstream outage cannot empty the whole pool.
+_KILO_FAST = ["kilo/nvidia/nemotron-3.5-lightning:free", "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+              "kilo/kilo-auto/free", "kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/meta/muse-ember-1.1:free"]
+_KILO_SMART = ["kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/kilo-auto/free",
+               "kilo/meta/muse-ember-1.1:free", "kilo/nvidia/nemotron-3.5-lightning:free",
                "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"]
-# No-key backup after Kilo: LLM7 (one call at a time, small daily quota).
-_LLM7 = ["llm7/GLM-5.3-Flash", "llm7/DeepSeek-V4-Flash-0731"]
+_KILO_WRITE = ["kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "kilo/kilo-auto/free",
+               "kilo/meta/muse-ember-1.1:free"]
+# No-key backup after Kilo: LLM7's selectors (one call at a time, small per-client token quota). LLM7 resolves them to a
+# free model that is up, so no LLM7 model ID is hard-coded.
+_LLM7 = ["llm7/fast", "llm7/default"]
 CHAINS: dict[str, list[str]] = {
     # quick tasks want speed; LLM7 last (slow)
     "fast": ["gemini/gemini-3.5-flash-lite", *_NIM_FAST, *_KILO_FAST, "groq/qwen/qwen3.8-27b",
              "groq/openai/gpt-oss-20b", "mistral/mistral-small-latest", *_LLM7],
     "reasoning": ["gemini/gemini-3.5-flash-lite", *_NIM_SMART, *_KILO_SMART, "groq/qwen/qwen3.8-27b",
-                  "groq/openai/gpt-oss-120b", "groq/moonshotai/kimi-k2-instruct-0905",
-                  "groq/moonshotai/kimi-k2-instruct", "mistral/mistral-medium-latest", *_LLM7],
-    "tailoring": ["gemini/gemini-3.5-flash-lite", *_NIM_WRITE, "kilo/nvidia/nemotron-3-super-120b-a12b:free", "kilo/kilo-auto/free", "groq/qwen/qwen3.8-27b",
-                  "groq/moonshotai/kimi-k2-instruct-0905", "groq/moonshotai/kimi-k2-instruct", "groq/openai/gpt-oss-120b",
-                  "mistral/mistral-medium-latest", *_LLM7],
+                  "groq/openai/gpt-oss-120b", "mistral/mistral-medium-latest", *_LLM7],
+    "tailoring": ["gemini/gemini-3.5-flash-lite", *_NIM_WRITE, *_KILO_WRITE, "groq/openai/gpt-oss-120b",
+                  "groq/qwen/qwen3.8-27b", "mistral/mistral-medium-latest", *_LLM7],
     "extraction": ["gemini/gemini-3.5-flash-lite", *_NIM_READ, *_KILO_SMART, "groq/qwen/qwen3.8-27b",
                    "mistral/mistral-medium-latest", "groq/openai/gpt-oss-120b",
                    *_LLM7],
     # chat editor for resumes / CVs / letters: Gemini 3.5 Flash Lite or Kilo's free models only, thinking off
     "editor": ["gemini/gemini-3.5-flash-lite", *_KILO_FAST],
     "browser": ["gemini/gemini-3.5-flash-lite", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b", "nim/mistralai/mistral-large-4-1t-a52b",
-                "nim/nvidia/nemotron-3-ultra-550b-a55b", "kilo/nvidia/nemotron-3-super-120b-a12b:free", "groq/openai/gpt-oss-120b",
-                "mistral/mistral-small-latest", "llm7/GLM-5.3-Flash"],
+                "nim/nvidia/nemotron-3-ultra-550b-a55b", "kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "groq/openai/gpt-oss-120b",
+                "mistral/mistral-small-latest", "llm7/fast"],
 }
 CHAIN_LABELS = {"fast": "Quick tasks", "reasoning": "Matching & analysis", "tailoring": "Resume & letter writing",
                 "extraction": "Resume reading", "editor": "Resume chat editor", "browser": "Browser agent"}
@@ -196,10 +196,7 @@ CALL_SPEED: dict[str, tuple[float, float, float]] = {        # model -> (tokens/
     "nim/nvidia/nemotron-3-ultra-550b-a55b": (12, 2.5, 1.0),       # 1-8 s for short JSON, but 16-40 tok/s on prose and a 2,000-token
                                                                    # answer gave nothing in 138 s: sized by its slow end, so the plan
                                                                    # skips it for very long answers instead of waiting
-    "nim/openai/gpt-oss-20b": (30, 4.0, 1.05),
     "nim/minimaxai/minimax-m3.1-flash": (18, 1.8, 1.3),
-    "nim/meta/muse-glimmer-30b": (11, 5.9, 1.2),
-    "nim/google/diffusiongemma-26b-a4b-it": (400, 12.3, 1.0),
 }
 _DEFAULT_SPEED = {"nvidia": (40.0, 3.0, 1.0)}
 MIN_CALL_TIMEOUT_S, MAX_CALL_TIMEOUT_S = 30.0, 150.0
@@ -277,6 +274,17 @@ _TTL_S = 6 * 3600
 _refresh_lock: Optional[asyncio.Lock] = None
 
 
+def llm7_is_free(entry: dict) -> bool:
+    """A model from LLM7's /v1/models that a no-key client can call. usage_based_only alone is not enough: on 8 Dec 2026
+    minimax-m3, kimi-k2.7-code and gpt-oss:120b had usage_based_only=false but tier "pro" and answered 402
+    "pro_access_required". Only chat models outside the "pro" tier (today: tier "turbo") answered for free."""
+    if entry.get("usage_based_only"):
+        return False
+    if str(entry.get("tier") or "").lower() == "pro":
+        return False
+    return entry.get("model_type", "chat") == "chat"
+
+
 async def _list_provider(provider: str, key: str) -> list[str]:
     if provider == "google":
         # plain REST: listing models must not load the whole Google SDK (tens of MB) at startup
@@ -300,9 +308,12 @@ async def _list_provider(provider: str, key: str) -> list[str]:
         base, prefix = {"kilo": (oc.KILO_BASE, "kilo"), "nvidia": (oc.NIM_BASE, "nim"),
                         "llm7": (oc.LLM7_BASE, "llm7")}[provider]
         data = await oc.list_models(base, None if key == KILO_FREE else key)
-        # LLM7 marks paid models (usage_based_only): without a key they answer 401, so they are never "available"
-        return [f"{prefix}/{m['id']}" for m in data if isinstance(m, dict) and m.get("id")
-                and not (provider == "llm7" and m.get("usage_based_only"))]
+        ids = [f"{prefix}/{m['id']}" for m in data if isinstance(m, dict) and m.get("id")
+               and not (provider == "llm7" and not llm7_is_free(m))]
+        if provider == "llm7":
+            # the selectors are not in LLM7's list but always answer: LLM7 maps them to a free model that is up
+            ids += [f"llm7/{sel}" for sel in oc.LLM7_FREE_SELECTORS]
+        return ids
     import httpx
     url = {"groq": "https://api.groq.com/openai/v1/models", "mistral": "https://api.mistral.ai/v1/models"}[provider]
     async with httpx.AsyncClient(timeout=15) as client:
@@ -535,6 +546,10 @@ def mark_success(model: str) -> None:
 def mark_failure(model: str, error: str) -> Optional[float]:
     """Record a failed call. Returns the rest period in seconds (None if the error is not the model's fault)."""
     e = (error or "").lower()
+    if not model.startswith("gemini/"):
+        hit = _non_gemini_failure(model, e)
+        if hit is not None:
+            return hit
     if "not found for account" in e or ("404" in e and "function" in e):
         # NIM lists models a free key cannot call ("Function …: Not found for account"): rest that model, not the provider
         _health[model] = {"trips": 1, "until": time.monotonic() + 12 * 3600, "why": "not available on this account"}
@@ -586,6 +601,49 @@ def mark_failure(model: str, error: str) -> Optional[float]:
     _health[slot] = {**_health.get(slot, {}), "until": time.monotonic() + rest, "why": "rate limited"}
     log.warning("model_resting", model=model, rest_s=int(rest), reason="rate limited")
     return rest
+
+
+RETIRED_REST_S = 12 * 3600.0
+# Answers that mean the model ID itself is gone, seen live on 8 Dec 2026: NIM "410 Gone … reached its end of life",
+# Kilo "404 … does not exist. Please use an exact model id", LLM7 "400 … is currently unavailable" (model_unavailable).
+_RETIRED = ("end of life", "no longer available", "does not exist", "model_unavailable", "is currently unavailable")
+_GONE = re.compile(r"^\s*410\b|\"status\"\s*:\s*410\b|\bgone\b")
+# LLM7's per-client free quota: "429 Your free token allowance has been reached. Please retry in 3600 seconds."
+_LLM7_QUOTA = re.compile(r"(?:free token allowance|retry in)\D{0,40}?(\d+)\s*s", re.S)
+
+
+def _llm7_selectors() -> tuple[str, ...]:
+    from jobhunterx.config import openai_compat as oc
+    return oc.LLM7_FREE_SELECTORS
+
+
+def _non_gemini_failure(model: str, e: str) -> Optional[float]:
+    """Errors from the OpenAI-compatible pools (Kilo, LLM7, NIM) and Groq / Mistral that the generic rules below misread.
+    Gemini never reaches this (its handling is unchanged). Returns the rest in seconds, or None to fall through."""
+    if (_GONE.search(e) or any(k in e for k in _RETIRED)) and not any(k in e for k in _RATE_ERR):
+        # a retired / renamed model: before, a 410 matched no rule and the dead model was called again on every request.
+        # An LLM7 selector is never retired — "unavailable" there means no free model is up right now: a short rest only.
+        rest = 1800.0 if model.split("/", 1)[-1] in _llm7_selectors() and model.startswith("llm7/") else RETIRED_REST_S
+        _health[model] = {"trips": 1, "until": time.monotonic() + rest,
+                          "why": "no free LLM7 model is up" if rest < RETIRED_REST_S else "the provider retired this model"}
+        log.warning("model_retired", model=model, rest_s=int(rest))
+        return rest
+    no_key_pool = provider_key(provider_of(model)) == KILO_FREE
+    if no_key_pool and ("402" in e or "pro_access_required" in e or "funded account" in e or "paid_model_auth_required" in e):
+        # one paid-only model in a no-key pool: rest that model. Before, the generic 402 rule marked the whole pool's "key"
+        # as rejected, switching off every Kilo / LLM7 model for 30 minutes because of one paid model.
+        _health[model] = {"trips": 1, "until": time.monotonic() + 6 * 3600, "why": "now needs a paid key"}
+        log.warning("model_needs_key", model=model)
+        return 6 * 3600.0
+    if model.startswith("llm7/") and "429" in e:
+        # the quota counts per client, not per model: rest every LLM7 model for as long as LLM7 says (capped at 6 h)
+        m = _LLM7_QUOTA.search(e)
+        if m:
+            rest = min(6 * 3600.0, max(60.0, float(m.group(1))))
+            _provider_rest["llm7" + _scope()] = time.monotonic() + rest
+            log.warning("llm7_quota_used", rest_s=int(rest))
+            return rest
+    return None
 
 
 _provider_rest: dict[str, float] = {}           # provider+scope -> until (a whole provider rate limited)

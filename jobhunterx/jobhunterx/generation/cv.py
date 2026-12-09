@@ -34,7 +34,7 @@ from jobhunterx.generation.resume import _checked_summary
 from jobhunterx.generation.skills import group_skills
 from jobhunterx.intelligence.llm_structured import call_structured
 
-VERSION = "cv-v3"
+VERSION = "cv-v4"
 
 
 class _Line(BaseModel):
@@ -47,13 +47,16 @@ class _CvOut(BaseModel):
     polished: list[_Line] = Field(default_factory=list, description="grammar-polished bullets, same ids")
 
 
-_SYSTEM = """You prepare a comprehensive academic/professional CV from a candidate's own material.
-- Write a career summary (4-6 sentences) covering their experience, strongest areas, notable projects and direction.
-  Use only facts present in the material. Only call the candidate by job titles they actually held (the career
-  tracks are directions, not past jobs). No pronouns, no salary.
-- Polish each bullet for grammar and clarity ONLY. Do not shorten away detail, do not add or change facts,
-  numbers, tools, scope or outcomes. Keep each bullet's verb tense (past tense for finished work). Return every id.
-- Write names, degrees, titles and numbers exactly as the candidate wrote them (do not expand abbreviations)."""
+_SYSTEM = """You prepare a comprehensive academic/professional CV from ONE candidate's own material. A fact checker compares your text with that material and
+rejects anything new, so use only facts present in it.
+summary (4-6 sentences, no pronouns): their experience, strongest areas, notable projects and direction. Call the
+candidate only by job titles they actually held (career tracks are directions, not past jobs). No salary, no filler
+words (passionate, hard-working, results-driven, dynamic, synergy).
+polished: for every bullet id given, return the same id with the bullet polished for grammar and clarity ONLY:
+- do not shorten away detail; do not add or change facts, numbers, tools, scope or outcomes;
+- keep the verb tense (past tense for finished work);
+- copy names, degrees, titles and numbers exactly as written (no expanding abbreviations).
+If a bullet needs no change, return it unchanged. Return every id."""
 
 
 async def generate_cv(profile: CandidateProfile, snapshot: CandidateSnapshot, *, focus: str = "",

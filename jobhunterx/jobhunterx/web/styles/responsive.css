@@ -1,0 +1,49 @@
+/* Responsive breakpoints for the desktop layout. Part of styles.css (imported in order). */
+/* -------------------------------------------------------------------------- responsive */
+@media (max-width: 1180px) {
+  .shell { grid-template-columns: 76px minmax(0, 1fr); }
+  .sidebar-card { padding: 16px 8px 10px; }
+  .brand-name, .nav a span.lbl, .nav-label, .me-text, .nav-step { display: none; }
+  .brand { justify-content: center; padding: 0 0 14px; }
+  .nav a { justify-content: center; padding: 11px; }
+  .nav .dot, .nav-count { position: absolute; margin: 0; top: 6px; right: 6px; }
+  .sidebar-foot { flex-direction: column; padding-top: 10px; }
+  .me { flex: none; padding: 2px; }
+  .split-profile, .split-docs { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .components, .constraints { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  body { overflow: auto; }
+  .shell { display: block; height: auto; overflow: visible; padding: 12px 12px 96px; }
+  .sidebar { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 45; }
+  .sidebar-card { flex-direction: row; padding: 6px; border-radius: 22px; align-items: center; background: color-mix(in srgb, var(--card-solid) 97%, transparent); box-shadow: var(--shadow-lg); }
+  .brand, .sidebar-foot, .nav-group-label { display: none; }
+  .nav-groups { flex-direction: row; justify-content: space-around; width: 100%; }
+  .nav { flex-direction: row; gap: 0; }
+  .nav-group { display: contents; }
+  .nav a { padding: 11px; }
+  .view, .split, .pane, .detail, .editor { height: auto; min-height: 0; overflow: visible; }
+  .split, .split-profile, .split-docs, .split-browser, .split-settings { grid-template-columns: 1fr; }
+  .scroll { overflow: visible; flex: none; }
+  .view-discover .split:not(.has-detail) .detail-pane, .view-discover .split.has-detail .list-pane, .split-tracker:not(.has-detail) .detail-pane, .split-tracker.has-detail .list-pane { display: none; }
+  .mission { height: auto; }
+  .bw-stage { min-height: 420px; } .stagebar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 4px; } .stage-tab { padding: 8px 8px 9px; border-radius: 12px; }
+  .st-n { font-size: 1.15rem; } .st-l { font-size: .68rem; } .st-bar, .st-arrow, .tk-tip { display: none; } .tr-actions { padding-left: 12px; }
+  .form-grid, .two-col { grid-template-columns: 1fr; }
+  .detail-header { flex-direction: column; align-items: flex-start; padding-right: 0; }
+  .detail-tools { position: static; justify-content: flex-start; }
+  .mission-hero { flex-direction: column; text-align: center; }
+  .mission-stats { grid-template-columns: 1fr 1fr; } .mission-stats > div:nth-child(3) { border-left: 0; padding-left: 0; }
+  .timeline .tl-label { display: none; }
+  .paper { padding: 26px 20px; }
+  .drawer { inset: 0; width: 100%; border-radius: 0; }
+  .toasts { top: 14px; left: 14px; right: 14px; }
+  .activity-line { display: none; }
+  .onboarding { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
+  .ob-side { gap: 18px; padding: 8px; }
+  .stepper { flex-direction: row; margin: 0; gap: 8px; } .stepper::before, .stepper-fill, .stepper-text span { display: none; }
+  .stepper-text strong { font-size: .72rem; } .stepper li { flex-direction: column; gap: 6px; flex: 1; text-align: center; }
+  .ob-card { max-height: none; }
+  .ob-stats { grid-template-columns: 1fr 1fr 1fr; }
+}
+
