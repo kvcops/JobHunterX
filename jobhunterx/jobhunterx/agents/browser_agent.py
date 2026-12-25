@@ -1406,7 +1406,7 @@ async def _prefill(browser_session: Any, profile: dict) -> Any:
 # Runs on the dropdown the agent picked (`this`). One function, several steps (`op`), so Python can wait between them:
 # read a native <select>, find the search box of a custom dropdown, list the options that are showing right now (and say
 # whether the list is still loading), scroll a long list, and give the screen point of an option for a real mouse click.
-_OPTION_JS = """function(op, arg) {
+_OPTION_JS = "function(op, arg) {" + form_frames.WIDGET_TEXT_JS + """
   const el = this, doc = el.ownerDocument, win = doc.defaultView;
   const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const vis = (e) => { const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false;
@@ -1419,10 +1419,8 @@ _OPTION_JS = """function(op, arg) {
     return inner.length === 1 ? inner[0] : null;
   };
   const shown = () => {
-    let c = el;
-    for (let i = 0; i < 3 && c.parentElement && norm(c.parentElement.innerText).length < 160; i++) c = c.parentElement;
     const s = nativeSelect();
-    return norm([s && s.selectedOptions[0] ? s.selectedOptions[0].text : '', el.value || '', c.innerText || ''].join(' ')).slice(0, 200);
+    return norm([s && s.selectedOptions[0] ? s.selectedOptions[0].text : '', el.value || '', widgetText(el, win.__jhxList)].join(' ')).slice(0, 600);
   };
   // suggestion lists are often drawn inside a web component's open shadow root
   const deepAll = (root, q) => { const out = [...root.querySelectorAll(q)];
@@ -1432,7 +1430,7 @@ _OPTION_JS = """function(op, arg) {
   if (op === 'inspect') {
     const s = nativeSelect();
     if (s) return { kind: 'select', options: [...s.options].map((o) => ({ t: norm(o.text), v: o.value, off: o.disabled })) };
-    return { kind: 'combo', typable: isText(el), workday: !!el.closest('[data-automation-id]'), expanded: el.getAttribute('aria-expanded') === 'true', shown: shown() };
+    return { kind: 'combo', typable: isText(el), workday: !!el.closest('[data-automation-id]'), expanded: el.getAttribute('aria-expanded') === 'true', shown: shown(), typed: !!el.value };
   }
   if (op === 'set_select') {
     const s = nativeSelect(), o = s.options[arg];
@@ -1440,6 +1438,7 @@ _OPTION_JS = """function(op, arg) {
     for (const ev of ['input', 'change']) s.dispatchEvent(new Event(ev, { bubbles: true }));
     return { shown: s.selectedOptions[0] ? norm(s.selectedOptions[0].text) : '' };
   }
+  if (op === 'picked') { (win.__jhxPicked = win.__jhxPicked || new Set()).add(widgetText(el, win.__jhxList)); return true; }
   if (op === 'shown') return { shown: shown(), expanded: el.getAttribute('aria-expanded') === 'true' };
   const scopeOf = () => {
     for (const e of [doc.activeElement, el, el.querySelector && el.querySelector('[aria-controls],[aria-owns]')]) {
@@ -1477,7 +1476,7 @@ _OPTION_JS = """function(op, arg) {
     let placeholder = '';
     for (const c of cands) {
       const t = norm(c.innerText || c.textContent || c.getAttribute('aria-label'));
-      if (!t || t.length > 200) continue;
+      if (!t || t.length > 500) continue;
       if (PLACEHOLDER.test(t) && !c.getAttribute('data-dial-code')) { placeholder = placeholder || t; continue; }
       if (c.getAttribute('aria-disabled') === 'true') continue;
       els.push(c);
@@ -1584,6 +1583,24 @@ def _best(options: list[dict], value: str) -> tuple[int, float]:
     return best, best_score
 
 
+def _rivals(options: list[dict], value: str, score: float) -> list[str]:
+    """Different options that all merely contain the words asked for ("Yes" → "Yes, I live there" and "Yes, I would move"):
+    picking one would be a guess, so the agent has to say which."""
+    if not 81 < score <= 82:
+        return []
+    want, code, aliases = _want(value)
+    same = [o["t"] for o in options if 81 < _option_score(o["t"], o.get("dial", ""), want, code, aliases) <= 82]
+    return same if len({_norm_opt(t) for t in same}) > 1 else []
+
+
+def _already(shown: str, value: str) -> bool:
+    """The dropdown already shows what is asked for (the same words, the same +code, or a long answer cut short)."""
+    have, want = _norm_opt(shown), _norm_opt(value)
+    if re.fullmatch(r"\+\d{1,4}", want):
+        return want in have.split()
+    return bool(want) and (have == want or (len(want.split()) > 2 and have.startswith(want + " ")))
+
+
 _GOOD = 60     # below this an option is only loosely related to what was asked: list them and let the agent decide
 
 
@@ -1663,9 +1680,14 @@ async def _choose_option(browser_session: Any, index: int, value: str, search: s
             await js("synthetic", i)
 
     def confirmed(chosen: str, shown: str) -> bool:
-        words = [w for w in _norm_opt(chosen).split() if len(w) > 1]
+        want = _norm_opt(chosen)
+        words = [w for w in want.split() if len(w) > 1]
         have = _norm_opt(shown)
-        return bool(words) and sum(w in have for w in words) >= max(1, (len(words) + 1) // 2)
+        return bool(want) and f" {want} " in f" {have} " or bool(words) and sum(w in have for w in words) >= max(1, (len(words) + 1) // 2)
+
+    def which(rivals: list[str]) -> Any:
+        return ActionResult(error=f"Several options match “{value}”: " + ", ".join(f"“{t}”" for t in rivals[:12])
+                                  + ". Call choose_option again with the exact text of the one that is true for the candidate.")
 
     wait_seconds = max(3.0, min(float(wait_seconds or 10), 20.0))
     try:
@@ -1677,8 +1699,15 @@ async def _choose_option(browser_session: Any, index: int, value: str, search: s
                 names = ", ".join(f"“{o['t']}”" for o in opts[:40] if o["t"])
                 return ActionResult(error=f"No option close to “{value}” in this list. The options are: {names}. "
                                           "Call choose_option again with the exact option text.")
+            if rivals := _rivals(opts, value, score):
+                return which(rivals)
             out = await js("set_select", info["options"].index(opts[i])) or {}
             return ActionResult(extracted_content=f"Chose “{opts[i]['t']}”. The field now shows “{out.get('shown', '')}”.")
+
+        # typed text in a search box is not a choice yet, so only a box without it can be done already
+        if not info.get("typed") and _already(info.get("shown", ""), value):
+            await js("picked")
+            return ActionResult(extracted_content=f"Field {index} already shows “{info['shown'][:90]}” — nothing to do, move on.")
 
         if not info.get("expanded"):
             ev = browser_session.event_bus.dispatch(ClickElementEvent(node=node))
@@ -1739,6 +1768,9 @@ async def _choose_option(browser_session: Any, index: int, value: str, search: s
             return ActionResult(error=f"No option close to “{value}”. Showing now: {names}. Call choose_option again with "
                                       "the exact text of the right option, or a different search word.")
 
+        if rivals := _rivals(r["opts"], value, score):
+            await key("Escape", 27)
+            return which(rivals)
         chosen = r["opts"][i]["t"]
         await click_option(i)
         await asyncio.sleep(0.6)
@@ -1752,9 +1784,11 @@ async def _choose_option(browser_session: Any, index: int, value: str, search: s
                 st = await js("shown") or {}
         shown = st.get("shown", "")
         if confirmed(chosen, shown):
+            await js("picked")
             return ActionResult(extracted_content=f"Chose “{chosen}”. The field now shows “{shown[:90]}”.")
         return ActionResult(extracted_content=f"Clicked “{chosen}”, but the field shows “{shown[:90]}”. Look at the field once: "
-                                              "if it is not set, open it and click the option yourself.")
+                                              "if it is not set, open it and click the option yourself, once. If that does not "
+                                              "work either, go on with the other fields.")
     except Exception as exc:
         return ActionResult(error=f"Dropdown {index}: {str(exc)[:160]}")
 
@@ -2033,6 +2067,8 @@ SPEED RULES:
 - Text boxes: `fill_field` with the index and the whole value, one call per box (there is no `input` action here). It
   clears the box, types and tells you what the box shows. Several boxes of one page can go in the same step.
 - When a result says a field shows the value, that field is done. Never re-type it or redo a step that worked.
+- Never repeat a step that changed nothing. After two failed tries on one field go on with the rest of the form. If that
+  field is required and still not set at the end, STOP and report "TOO_COMPLEX: <the field's name> could not be filled".
 - Dropdowns, selects and autocomplete boxes always go through `choose_option`. Do not retype fields that already show
   the right value.
 
@@ -2394,6 +2430,33 @@ async def _why_stopped(sess: ApplySession) -> str:
     return a.get("choice", "") if a.get("confidence", 0) >= 0.8 and a.get("choice") != "none" else ""
 
 
+class _Repeats:
+    """Counts how often the agent takes the same step while the page looks exactly the same: that step does nothing.
+    The second time it is told so, the fourth time the run ends and the person gets the form."""
+    HINT, STOP = 2, 4
+
+    def __init__(self) -> None:
+        self.seen: dict[int, int] = {}
+        self.hint = ""
+
+    async def count(self, browser_session: Any, state: Any, model_output: Any, actions: list[str]) -> int:
+        steps = [(name, {k: v for k, v in (params or {}).items() if k not in ("index", "search", "wait_seconds")})
+                 for act in (getattr(model_output, "action", None) or []) for name, params in act.model_dump(exclude_unset=True).items()]
+        if all(name in ("scroll", "done") for name, _ in steps):      # scrolling a box inside the page changes nothing we can see
+            return 0
+        try:
+            page = await asyncio.wait_for(asyncio.gather(form_frames.read_form(browser_session), form_frames.page_text(browser_session)), 5)
+        except Exception:
+            return 0
+        info = getattr(state, "page_info", None)
+        key = hash(repr((getattr(state, "url", ""), getattr(info, "pixels_above", 0), page, steps, actions)))
+        n = self.seen[key] = self.seen.get(key, 0) + 1
+        self.hint = (f"You already did this on this exact page and nothing changed: {'; '.join(actions)[:300]}. Do not do it again. "
+                     "Call read_form once and trust what it says: a field it shows as filled is done. Then try a different action, go "
+                     "on with another field, or submit if every required field is filled.") if n >= self.HINT else ""
+        return n
+
+
 async def _run_agent(sess: ApplySession, continuing: bool) -> None:
     try:
         from browser_use import Agent
@@ -2419,8 +2482,10 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
         return
 
     delay = float(getattr(settings, "browser_step_delay_s", 3.0) or 0)
+    repeats, stuck = _Repeats(), ""
 
     async def on_step(state: Any, model_output: Any, step_num: int) -> None:
+        nonlocal stuck
         steps = sess.data["steps"]
         evaluation = (getattr(model_output, "evaluation_previous_goal", "") or "").strip()
         if steps and steps[-1]["status"] == "running":
@@ -2438,6 +2503,11 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
         else:
             steps.append(entry)
         sess.update(url=url, title=getattr(state, "title", "") or sess.data["title"], message=goal[:140] or "Working…")
+        if await repeats.count(sess.browser_session, state, model_output, actions) >= repeats.STOP and sess.agent:
+            stuck = f"The agent kept repeating one step that changed nothing ({'; '.join(actions)[:160]}), so it was stopped."
+            log.info("apply_agent_stuck", job_id=sess.data["job_id"], step=step_num)
+            sess.agent.stop()
+            return
         if delay:
             await asyncio.sleep(delay)
 
@@ -2469,6 +2539,11 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
             log.info("apply_page_not_opened", error=str(exc)[:160])
             kwargs["initial_actions"] = [{"navigate": {"url": start_url, "new_tab": sess.external}}]
     agent = sess.agent = Agent(**kwargs)
+
+    class Detector(type(agent.state.loop_detector)):      # browser-use only hints after five repeats
+        def get_nudge_message(self) -> Optional[str]:
+            return repeats.hint or super().get_nudge_message()
+    agent.state.loop_detector = Detector(window_size=agent.state.loop_detector.window_size)
     if sess.data["control"] == "you":         # taken over while the page was opening
         _set_paused(agent, True)
         sess.update(status="paused", message="You have control")
@@ -2495,6 +2570,8 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
         ok = bool(history.is_done() and history.is_successful())
     except Exception:
         final, ok = str(history)[:500], False
+    if stuck:
+        final, ok = "", False                   # the last thing it read is not a report
     hitl = _verdict(final)
     job_id = sess.data["job_id"]
     submitted = ok and hitl is None and "SUCCESS" in final.upper()
@@ -2526,6 +2603,8 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
     hitl = hitl or HITLType.MANUAL_FORM
     await _park(sess, hitl)
     notice = _NOT_CONFIRMED if denied else _WHY_NOTICE.get(why) or HELP_TEXT.get(hitl, "The agent needs your help.")
+    if stuck:
+        notice = f"{stuck} {notice}"
     sess.update(status="needs_you", message="Waiting for you", notice=notice,
                 result=final[:400], live=_alive(sess))
     live_view.broadcast_event({"agent": "browser_agent", "event_type": "hitl_request", "job_id": job_id,
