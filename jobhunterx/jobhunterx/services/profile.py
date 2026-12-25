@@ -34,11 +34,11 @@ async def save_profile(profile: CandidateProfile) -> CandidateProfile:
 
 def _outdated(snap: CandidateSnapshot, use_llm: bool) -> bool:
     """Built by an older release: no per-role breakdown, or an AI understanding from before v2 (which could leave level,
-    education and places empty when a free model ran out of room)."""
-    from jobhunterx.intelligence.candidate import VERSION
+    education and places empty when a free model ran out of room); or the level was judged on fewer years than today's."""
+    from jobhunterx.intelligence.candidate import VERSION, level_may_have_changed
     if not snap.experience_breakdown and snap.total_years:
         return True
-    return use_llm and snap.method == "llm" and snap.understanding_version != VERSION
+    return use_llm and snap.method == "llm" and (snap.understanding_version != VERSION or level_may_have_changed(snap))
 
 
 async def get_snapshot(profile: CandidateProfile, *, use_llm: bool = True) -> CandidateSnapshot:
@@ -55,12 +55,14 @@ async def get_snapshot(profile: CandidateProfile, *, use_llm: bool = True) -> Ca
         return cached
     lock = _locks.setdefault(h, asyncio.Lock())
     async with lock:
-        cached = await storage.get_snapshot(h)
+        cached = older = await storage.get_snapshot(h)
         if cached and _outdated(cached, use_llm):
             cached = None
         if cached and (cached.method == "llm" or not use_llm):
             return cached
         snap = await build_snapshot(profile, use_llm=use_llm)
+        if snap.method != "llm" and older and older.method == "llm" and older.experience_breakdown:
+            return older             # AI unavailable now: an older AI reading beats none, and the next call tries again
         await storage.put_snapshot(snap)
     if not lock.locked():
         _locks.pop(h, None)          # one lock per profile version: don't keep them for every edit ever made

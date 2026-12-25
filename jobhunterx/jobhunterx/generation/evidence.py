@@ -65,6 +65,28 @@ def snapshot_facts(snapshot) -> str:
     return "\n".join(str(x) for x in parts if x)
 
 
+def experience_text(snapshot) -> str:
+    """The years of experience up to today, as the writers are given them."""
+    if not snapshot.internship_years:
+        return f"{snapshot.professional_years:g} years"
+    return (f"{snapshot.professional_years:g} years full-time, {snapshot.internship_years:g} years internships, "
+            f"{snapshot.total_years:g} years in all")
+
+
+_YEARS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*\+?[\s-]*(?:years?|yrs?)\b", re.I)
+
+
+def old_years(text: str, own_summary: str, snapshot) -> list[str]:
+    """Counts of years in `text` that come from the candidate's own summary and no longer agree with the work dates.
+    A higher count than the dates give is left alone: it can include jobs the profile does not list."""
+    if snapshot is None or snapshot.years_source != "dates":
+        return []
+    facts = numbers(snapshot_facts(snapshot))
+    own = set(_YEARS_RE.findall(own_summary or ""))
+    return [n for n in dict.fromkeys(_YEARS_RE.findall(text or ""))
+            if n in own and _canon(n) not in facts and float(n) <= snapshot.total_years]
+
+
 def keep_tense(original: str, rewritten: str) -> str:
     """If the rewrite only changed the opening verb's form ('Built' -> 'Build'), keep the original verb."""
     o, r = (original or "").split(maxsplit=1), (rewritten or "").split(maxsplit=1)

@@ -18,6 +18,7 @@ def parse_month(raw: str) -> Optional[date]:
     if not s:
         return None
     s = re.sub(r"'(\d{2})\b", r"20\1", s)        # Jan '23
+    s = re.sub(r"[A-Za-z]{4,}", lambda m: m.group(0)[:3], s)      # "Sept", "September" -> "Sep"
     for fmt in _DATE_FORMATS:
         try:
             d = datetime.strptime(s, fmt)
@@ -55,22 +56,10 @@ def parse_iso_datetime(raw) -> Optional[datetime]:
 
 
 def merged_years(intervals: Iterable[tuple[date, date]]) -> float:
-    """Total years covered by possibly-overlapping (start, end) intervals."""
-    ivs = sorted((a, b) for a, b in intervals if a and b and b >= a)
-    total_days = 0
-    cur_s, cur_e = None, None
-    for s, e in ivs:
-        if cur_s is None:
-            cur_s, cur_e = s, e
-        elif s <= cur_e:
-            cur_e = max(cur_e, e)
-        else:
-            total_days += (cur_e - cur_s).days
-            cur_s, cur_e = s, e
-    if cur_s is not None:
-        total_days += (cur_e - cur_s).days
-    # +1 month: "Jan 2023 – Jan 2023" is one month of work
-    return round(total_days / 365.25 + (1 / 12 if ivs else 0), 1)
+    """Total years covered by possibly-overlapping (start, end) intervals. Every calendar month touched counts once, the
+    first and the last included ("Jan 2023 – Jan 2023" is one month), so the day of the month never matters."""
+    months = {m for a, b in intervals if a and b for m in range(a.year * 12 + a.month, b.year * 12 + b.month + 1)}
+    return round(len(months) / 12, 1)
 
 
 def term_pattern(term: str) -> Optional[re.Pattern]:

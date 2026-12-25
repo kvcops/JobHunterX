@@ -201,9 +201,33 @@ async def upload_via_chooser(browser_session: Any, click: Callable[[], Awaitable
 
 # ------------------------------------------------------------------------------------------------- what the form shows
 
+# What a custom dropdown shows: the visible text of its own small box, however long the chosen answer is. It ends where
+# another field begins, and leaves out labels, placeholders, error and screen-reader messages and the open list.
+WIDGET_TEXT_JS = """
+  const widgetText = (el, list) => {
+    const view = el.ownerDocument.defaultView;
+    const big = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && view.getComputedStyle(e).visibility !== 'hidden'; };
+    // el may be the field itself or only its arrow button: then the one field beside it is its own
+    const FIELD = 'input:not([type=hidden]), select, textarea, [role=combobox]';
+    const own = el.matches(FIELD) || el.querySelector(FIELD) || el.closest('[role=combobox]');
+    const others = (p) => [...p.querySelectorAll(FIELD)].filter((o) => o !== el && !el.contains(o) && !o.contains(el)
+      && !o.parentElement.closest('[role=combobox]') && o.getAttribute('aria-hidden') !== 'true' && big(o)).length > (own ? 0 : 1);
+    let c = el;
+    for (let i = 0; i < 3 && c.parentElement && !others(c.parentElement) && c.parentElement.innerText.length < 1500; i++) c = c.parentElement;
+    const SKIP = 'label, legend, script, style, [aria-live], [role=alert], [role=status], [role=log], [role=listbox], [role=option], [class*=placeholder i], [class*=error i]';
+    const walk = el.ownerDocument.createTreeWalker(c, NodeFilter.SHOW_TEXT), parts = [];
+    while (walk.nextNode()) {
+      const e = walk.currentNode.parentElement, skip = e.closest(SKIP);
+      if ((skip && c.contains(skip) && !skip.contains(el)) || (list && !list.contains(el) && list.contains(e)) || !big(e)) continue;
+      parts.push(walk.currentNode.nodeValue);
+    }
+    return parts.join(' ').replace(/\\s+/g, ' ').trim();
+  };
+"""
+
 # Every field a person can see: its label, kind, what it shows now, whether it is required and still empty; and the
 # page's own error messages. Read-only. A hidden native box counts when its styled wrapper or label is visible.
-_READ_FORM_JS = "(() => {" + ROOTS_JS + """
+_READ_FORM_JS = "(() => {" + ROOTS_JS + WIDGET_TEXT_JS + """
   const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
   const shownBox = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(e).visibility !== 'hidden'; };
   const byIds = (el, d, attr) => (el.getAttribute(attr) || '').split(/\\s+/).filter(Boolean)
@@ -211,12 +235,12 @@ _READ_FORM_JS = "(() => {" + ROOTS_JS + """
   const labelOf = (el, d) => norm([...(el.labels || [])].map((l) => l.innerText).join(' ')) || norm(byIds(el, d, 'aria-labelledby'))
     || norm(el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '');
   const PLACEHOLDER = /^(select|choose|search|type|start typing|pick|please|--|…|\\.\\.\\.)/i;
-  // a custom dropdown keeps its choice as text next to an empty search box: read the small area around it
+  // a custom dropdown keeps its choice as text next to an empty search box; an option choose_option picked is never a placeholder
   const comboText = (el, label) => {
-    let c = el;
-    for (let i = 0; i < 3 && c.parentElement && norm(c.parentElement.innerText).length < 100; i++) c = c.parentElement;
-    const t = norm(norm(c.innerText).replace(label, ''));
-    return PLACEHOLDER.test(t) ? '' : t;
+    const t = widgetText(el), picked = el.ownerDocument.defaultView.__jhxPicked;
+    if (picked && picked.has(t)) return t;
+    const rest = norm(t.replace(label, ''));
+    return PLACEHOLDER.test(rest) ? '' : rest;
   };
   const out = [], seenGroups = new Set(), errors = new Set();
   for (const d of docs) {
@@ -227,6 +251,7 @@ _READ_FORM_JS = "(() => {" + ROOTS_JS + """
       if (['hidden', 'submit', 'button', 'image', 'reset'].includes(el.type) && !role) continue;
       if (kind === 'search' || el.disabled || (!native && el.querySelector('input,select,textarea'))) continue;
       const box = ['checkbox', 'radio', 'switch'].includes(kind);
+      if (!box && kind !== 'file' && el.getAttribute('aria-hidden') === 'true') continue;   // a dropdown's hidden helper box
       const seen = shownBox(el) || (box && (shownBox(el.parentElement) || [...(el.labels || [])].some(shownBox)));
       let label = labelOf(el, d);
       let req = !!el.required || el.getAttribute('aria-required') === 'true' || /\\*\\s*$/.test(label);
