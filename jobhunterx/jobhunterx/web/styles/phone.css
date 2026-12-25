@@ -95,7 +95,9 @@
   .detail-header h2 { font-size: 1.3rem; overflow-wrap: anywhere; }
   .detail-company { flex-wrap: wrap; overflow-wrap: anywhere; }
   .detail-body { padding: 16px 16px 22px; }
-  .detail-top > .tabs { width: 100%; }
+  .detail-tabs { position: static; padding: 8px 16px; }
+  .detail-tabs > .tabs { width: 100%; }
+  .detail-job > .detail-body { scroll-margin-top: 70px; }
   .action-bar > * { flex: 1 1 auto; justify-content: center; }
   .action-bar .select { min-width: 0; }
   .job-company { flex-wrap: wrap; }

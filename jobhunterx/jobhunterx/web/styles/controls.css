@@ -144,6 +144,7 @@ textarea.input { resize: vertical; line-height: 1.6; min-height: 92px; }
 .notice { --t: var(--info); background: color-mix(in srgb, var(--t) 7%, var(--card-solid)); border: 1px solid color-mix(in srgb, var(--t) 20%, transparent); color: var(--text); flex-wrap: wrap; }
 .notice.tone-warning { --t: var(--warning); }
 .notice .icon { color: var(--t); }
+.notice > div { flex: 1; min-width: 0; }        /* beside the icon, not under it */
 .empty { text-align: center; padding: 40px 20px; color: var(--text-2); display: flex; flex-direction: column; align-items: center; gap: 6px; animation: fadeUp .5s var(--ease); }
 .empty-icon { position: relative; width: 60px; height: 60px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--accent) 22%, var(--card-solid)), var(--accent-soft)); color: var(--accent);
   display: grid; place-items: center; margin-bottom: 10px; box-shadow: var(--shadow-sm); }
