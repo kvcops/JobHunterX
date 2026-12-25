@@ -69,19 +69,26 @@ async def assert_safe_url(url: str) -> None:
         raise UnsafeURLError(f"Refusing to fetch non-public address for {host}")
 
 
-_shared: Optional[tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = None
+def per_loop(pool: dict, make):
+    """The pool's client for the running event loop. Clients keep a reference to their loop, so those of closed loops
+    are dropped here rather than left to a weak dictionary."""
+    for old in [l for l in pool if l.is_closed()]:
+        pool.pop(old, None)
+    loop = asyncio.get_running_loop()
+    client = pool.get(loop)
+    if client is None or getattr(client, "is_closed", False):
+        client = pool[loop] = make()
+    return client
+
+
+_clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
 
 
 def _client() -> httpx.AsyncClient:
     """One pooled client per event loop: hundreds of board / page requests per search reuse warm connections
     instead of paying a new TCP + TLS handshake each time."""
-    global _shared
-    loop = asyncio.get_running_loop()
-    if _shared is None or _shared[0] is not loop or _shared[1].is_closed:
-        _shared = (loop, httpx.AsyncClient(follow_redirects=False,
-                                           limits=httpx.Limits(max_connections=48, max_keepalive_connections=24,
-                                                               keepalive_expiry=30)))
-    return _shared[1]
+    return per_loop(_clients, lambda: httpx.AsyncClient(
+        follow_redirects=False, limits=httpx.Limits(max_connections=48, max_keepalive_connections=24, keepalive_expiry=30)))
 
 
 def _blocked(res: FetchResult) -> bool:
@@ -145,21 +152,17 @@ async def _fetch_plain(url: str, method: str, json_body: Any, timeout: float, ac
     return FetchResult(url=current, error="Too many redirects")
 
 
-_cffi: Optional[tuple[asyncio.AbstractEventLoop, Any]] = None
+_cffi: dict[asyncio.AbstractEventLoop, Any] = {}
 
 
 async def _fetch_browserlike(url: str, timeout: float, accept: str,
                              extra: Optional[dict[str, str]] = None) -> Optional[FetchResult]:
     """GET through curl_cffi impersonating Chrome; redirects followed by hand so every hop passes the SSRF check."""
-    global _cffi
     try:
         from curl_cffi.requests import AsyncSession
     except ImportError:
         return None
-    loop = asyncio.get_running_loop()
-    if _cffi is None or _cffi[0] is not loop:
-        _cffi = (loop, AsyncSession(impersonate="chrome"))
-    session = _cffi[1]
+    session = per_loop(_cffi, lambda: AsyncSession(impersonate="chrome"))
     current = url
     for _ in range(MAX_REDIRECTS + 1):
         try:

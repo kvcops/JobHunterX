@@ -13,6 +13,7 @@ Wraps litellm.acompletion with:
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import os
@@ -69,19 +70,19 @@ def get_model_config() -> Dict[str, Any]:
         info = avail.get(p)
         providers[p] = {"configured": bool(M.provider_key(p)), "enabled": app_state.llm_provider_enabled(p),
                         "reachable": None if info is None else info["ok"], "error": info and info["error"],
-                        "models_listed": info["count"] if info else 0}
+                        "models_listed": (sum(m["provider"] == p for m in M.CATALOG) if p == "kilo" else info["count"]) if info else 0}
     all_models = []
     for m in M.CATALOG:
         listed = M.is_listed(m["id"])
         reason = _skip_reason(m["id"])
         all_models.append({"id": m["id"], "name": m["name"] if m["name"].endswith(")") else f"{m['name']} ({m['provider'].title()})", "provider": m["provider"],
                            "note": m.get("note", ""), "limits": M.limits(m["id"]), "listed": listed,
-                           "usable": reason is None, "reason": reason})
+                           "usable": reason is None, "reason": reason, "tag": m.get("tag", "")})
     over = _overrides()
     chains = {}
     for key, default_list in FALLBACK_CHAINS.items():
         options = list(default_list) + [m["id"] for m in M.CATALOG if m["id"] not in default_list]
-        chains[key] = {"name": M.CHAIN_LABELS.get(key, key.title()), "selected": over.get(key) or default_list[0],
+        chains[key] = {"name": M.CHAIN_LABELS.get(key, key.title()), "selected": over[key] if over.get(key) in M.BY_ID else default_list[0],
                        "default": default_list[0], "options": options, "order": _effective_chain(key)}
     return {"providers": providers, "chains": chains, "all_models": all_models, "budgets": M.budgets_status()}
 
@@ -133,7 +134,8 @@ def _skip_reason(model: str) -> str | None:
         return "provider turned off"
     if M.is_listed(model) is False:
         return "not available on this account"
-    return M.budget(model).exhausted() or M.resting(model)
+    shared = M.account_limiter(model)
+    return M.budget(model).exhausted() or (shared and M.budget(shared).exhausted()) or M.resting(model)
 
 
 # ---------------------------------------------------------------------------
@@ -226,7 +228,7 @@ def _get_provider_key(model: str) -> str:
 
 def _provider_slot(model: str) -> str:
     if model.startswith("kilo/"):
-        return model                    # Kilo limits are per model: a busy one hands over to the next free model
+        return model                    # one busy model hands over to the next; a used-up shared allowance rests all of Kilo (models.py)
     if model.startswith("nim/"):
         return model                    # a 429 from NIM is usually that model's shared endpoint being busy; the account's
                                         # 40/min is kept by its own limiter (config/models.py NIM_ACCOUNT)
@@ -352,7 +354,7 @@ async def _raw_completion(params: Dict[str, Any]) -> Any:
     import re
 
     model = params.get("model", "")
-    max_attempts = 5
+    max_attempts = 2          # one short wait, then the next model: the provider's only slot is held meanwhile
 
     est = sum(len(str(m.get("content", ""))) for m in params.get("messages", [])) // 4 + int(params.get("max_tokens") or 768)
     for attempt in range(max_attempts):
@@ -389,6 +391,14 @@ async def _raw_completion(params: Dict[str, Any]) -> Any:
                 raise
 
 
+@functools.lru_cache(maxsize=4)
+def _genai_client(api_key: str):
+    """One client per key: each new one builds its own TLS contexts and connection pools."""
+    from google import genai
+    from google.genai import types
+    return genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=120_000))
+
+
 async def _call_google_genai(
     model_name: str,
     messages: List[Dict[str, str]],
@@ -403,9 +413,7 @@ async def _call_google_genai(
 
     raw_model = model_name.split("/", 1)[-1] if "/" in model_name else model_name
 
-    from google import genai
-    from google.genai import types
-    client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=120_000))
+    client = _genai_client(api_key)
 
     system_content = "\n\n".join(m.get("content", "") for m in messages if m.get("role") == "system")
     user_content = "\n\n".join(m.get("content", "") for m in messages if m.get("role") != "system")
@@ -529,14 +537,16 @@ async def call_llm(
             await M.budget(shared).acquire(0)             # NIM 40/min and LLM7: shared by all their models
         await _enforce_rate_limit(model, est)
         one_at_a_time = _single_gate(provider) if provider == "llm7" else None   # LLM7 refuses a 2nd parallel call from one client
+        if one_at_a_time:
+            await one_at_a_time.acquire()       # outside the try: a call cancelled while waiting has nothing to release
         try:
-            if one_at_a_time:
-                await one_at_a_time.acquire()
             for attempt in range(2):
                 try:
-                    out = await oc.chat(base, model.split("/", 1)[1], messages, key=None if key == M.KILO_FREE else key,
-                                        max_tokens=budget_out, temperature=kwargs.get("temperature"), json_mode=json_mode,
-                                        timeout=call_timeout, extra=no_think)
+                    # httpx's timeout only limits the gap between bytes; a gateway that trickles keep-alives needs a total limit
+                    out = await asyncio.wait_for(
+                        oc.chat(base, model.split("/", 1)[1], messages, key=None if key == M.KILO_FREE else key,
+                                max_tokens=budget_out, temperature=kwargs.get("temperature"), json_mode=json_mode,
+                                timeout=call_timeout, extra=no_think), call_timeout + 10)
                     break
                 except oc.EmptyAnswer:
                     if attempt:
@@ -609,6 +619,7 @@ async def call_llm(
         params.pop("top_p", None)
         params.pop("top_k", None)
     params.setdefault("max_tokens", 768)
+    params.setdefault("timeout", 90)          # litellm's own default is 6000 s: one hung call would stall a whole search
     # the key is passed with every call: in prod mode it is the signed-in user's own key, never the server's
     if model.startswith(("groq/", "mistral/")):
         key = M.provider_key(M.provider_of(model))
@@ -735,6 +746,8 @@ async def call_llm_with_fallback(
         log.info("llm_spill", chain=chain_name, busy=usable[0], wait_s=round(etas[usable[0]], 1), to=order[0])
 
     for model in order:
+        if last_err is not None and M.resting(model):      # the failure before this one rested the whole provider
+            continue
         _inflight[model] = _inflight.get(model, 0) + 1
         try:
             result = await call_llm(model, messages, **kwargs)

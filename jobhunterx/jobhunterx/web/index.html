@@ -8,6 +8,59 @@
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
   <link rel="preload" href="/vendor/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="preload" href="/vendor/fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin />
+  <!-- Start-up files, fetched together instead of one import level at a time. Hints only: a missing line costs speed, nothing breaks. -->
+  <link rel="preload" href="/styles/base.css" as="style" />
+  <link rel="preload" href="/styles/motion.css" as="style" />
+  <link rel="preload" href="/styles/shell.css" as="style" />
+  <link rel="preload" href="/styles/controls.css" as="style" />
+  <link rel="preload" href="/styles/pages.css" as="style" />
+  <link rel="preload" href="/styles/automation.css" as="style" />
+  <link rel="preload" href="/styles/responsive.css" as="style" />
+  <link rel="preload" href="/styles/live.css" as="style" />
+  <link rel="preload" href="/styles/people.css" as="style" />
+  <link rel="preload" href="/styles/apply.css" as="style" />
+  <link rel="preload" href="/styles/agents.css" as="style" />
+  <link rel="preload" href="/styles/phone.css" as="style" />
+  <link rel="preload" href="/styles/documents.css" as="style" />
+  <link rel="preload" href="/styles/career.css" as="style" />
+  <link rel="modulepreload" href="/js/lib/preact.js" />
+  <link rel="modulepreload" href="/js/state/store.js" />
+  <link rel="modulepreload" href="/js/actions.js" />
+  <link rel="modulepreload" href="/js/lib/desktop.js" />
+  <link rel="modulepreload" href="/js/components/ui.js" />
+  <link rel="modulepreload" href="/js/components/lazy.js" />
+  <link rel="modulepreload" href="/js/views/people.js" />
+  <link rel="modulepreload" href="/js/views/today.js" />
+  <link rel="modulepreload" href="/js/lib/vendor.js" />
+  <link rel="modulepreload" href="/js/actions/core.js" />
+  <link rel="modulepreload" href="/js/actions/onboarding.js" />
+  <link rel="modulepreload" href="/js/actions/profile.js" />
+  <link rel="modulepreload" href="/js/actions/search.js" />
+  <link rel="modulepreload" href="/js/actions/jobs.js" />
+  <link rel="modulepreload" href="/js/actions/documents.js" />
+  <link rel="modulepreload" href="/js/actions/apply.js" />
+  <link rel="modulepreload" href="/js/actions/companies.js" />
+  <link rel="modulepreload" href="/js/actions/settings.js" />
+  <link rel="modulepreload" href="/js/actions/socket.js" />
+  <link rel="modulepreload" href="/js/actions/session.js" />
+  <link rel="modulepreload" href="/js/actions/auth.js" />
+  <link rel="modulepreload" href="/js/actions/boot.js" />
+  <link rel="modulepreload" href="/js/components/ui/icons.js" />
+  <link rel="modulepreload" href="/js/components/ui/motion.js" />
+  <link rel="modulepreload" href="/js/components/ui/primitives.js" />
+  <link rel="modulepreload" href="/js/components/ui/forms.js" />
+  <link rel="modulepreload" href="/js/components/ui/loaders.js" />
+  <link rel="modulepreload" href="/js/components/ui/overlays.js" />
+  <link rel="modulepreload" href="/js/components/ui/select.js" />
+  <link rel="modulepreload" href="/js/lib/format.js" />
+  <link rel="modulepreload" href="/js/components/next_action.js" />
+  <link rel="modulepreload" href="/js/lib/api_loop.js" />
+  <link rel="modulepreload" href="/js/lib/api.js" />
+  <link rel="modulepreload" href="/js/state/domain.js" />
+  <link rel="modulepreload" href="/js/lib/ws.js" />
+  <link rel="modulepreload" href="/vendor/preact.module.js" />
+  <link rel="modulepreload" href="/vendor/hooks.module.js" />
+  <link rel="modulepreload" href="/vendor/htm.module.js" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/css/loop.css" />
   <link rel="stylesheet" href="/css/growth.css" />

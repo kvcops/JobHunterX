@@ -1,7 +1,8 @@
-// Loads third-party ES modules (Preact, hooks, htm; three.js for the 3D office) from a free, key-less CDN when that
-// helps, and ALWAYS falls back to the copies vendored in /vendor, so the app never breaks offline or when a CDN is down.
+// Loads third-party ES modules. Preact, hooks and htm (7 KB gzipped) come from /vendor: connecting to another host costs
+// more than the download, and a slow CDN would hold up the whole page. three.js (much larger, only for the 3D office)
+// comes from a free, key-less CDN when that helps, and ALWAYS falls back to the vendored copy.
 //
-// Order: on this computer (localhost / desktop app) the local copy is fastest, so it is used directly.
+// Order for three.js: on this computer (localhost / desktop app) the local copy is fastest, so it is used directly.
 // On a server: jsDelivr (+esm builds) -> esm.sh (runs on Cloudflare's network) -> local /vendor.
 // Every file of one library set comes from the SAME source, so there is only ever one Preact (two copies break hooks).
 // Versions are pinned to the vendored ones (web/vendor/VERSIONS.txt). Override per browser:
@@ -78,9 +79,9 @@ function withTimeout(promise, ms) {
 }
 
 /** Import a set of modules ({name: url}) all from one source; returns {source, mods}. Never throws for the local set. */
-export async function importSet(build) {
+export async function importSet(build, names = order()) {
   let lastErr;
-  for (const name of order()) {
+  for (const name of names) {
     const urls = build(name);
     try {
       const entries = Object.entries(urls);
@@ -97,9 +98,9 @@ export async function importSet(build) {
   throw lastErr;
 }
 
-/** Preact + hooks + htm from one source. */
+/** Preact + hooks + htm from one source: the local copy, unless this browser was told to use a CDN. */
 export function loadPreact() {
-  return importSet((name) => SOURCES[name]);
+  return importSet((name) => SOURCES[name], pref() ? order() : ['local']);
 }
 
 /** three.js core + the add-ons the 3D office uses, from one source (only loaded when that view opens). */

@@ -53,6 +53,7 @@ ENGINE_REST_S = 600           # an engine that keeps failing sits out for 10 min
 STRAGGLER_S = 3.0             # grace for the last few engines once 70% have answered
 RERANK_TOP = 30
 RERANK_BUDGET_S = 12.0        # a slow model never holds the search up: fusion order is used instead
+DECIDE_BUDGET_S = 4.0         # of those, for the decision model (~1 s); the chat models get the rest
 COMPANIES_PER_QUERY = 10      # company names resolved to job boards per query
 BOARD_JOBS_PER_COMPANY = 4
 RESOLVE_BUDGET_S = 8.0
@@ -723,23 +724,54 @@ Judge only from the title, address and snippet. Unsure between two scores: give 
 scores: one entry per result, i = its number. Return every index."""
 
 
+# The same rubric for the decision model, lowest level first: (points, what earns them)
+_RERANK_LEVELS = [(0, "not a job, expired, or another role or country"), (2, "list of jobs from many employers"),
+                  (6, "employer's own page listing matching roles"), (8, "one open matching job, on a job board"),
+                  (10, "one open matching job, on the employer's site or its ATS")]
+
+
+async def _decide_scores(query: str, lines: str, n: int) -> Optional[dict[int, float]]:
+    from jobhunterx.intelligence import decisions
+    levels = [text for _, text in _RERANK_LEVELS]
+    try:
+        ans = await asyncio.wait_for(decisions.decide(
+            "deep_rerank", f"Web search results for this job search: {query}\nJudge only from the title, address and snippet. "
+            "Unsure between two levels: the lower.", lines, {f"r{i}": decisions.score(f"Result [{i}]", levels) for i in range(n)}),
+            DECIDE_BUDGET_S)
+    except asyncio.TimeoutError:
+        return None
+    out = {}
+    for i in range(n):
+        s = ((ans or {}).get(f"r{i}") or {}).get("score")
+        if s is not None:                          # between two levels: the points in between
+            low = min(max(int(s), 0), len(levels) - 2)
+            a, b = _RERANK_LEVELS[low][0], _RERANK_LEVELS[low + 1][0]
+            out[i] = a + (b - a) * (s - low)
+    return out or None
+
+
+async def _ai_scores(query: str, top: list[Hit]) -> dict[int, float]:
+    from jobhunterx.intelligence.llm_structured import call_structured, fence
+    lines = "\n".join(f"[{i}] {h.title[:110]} | {h.url[:120]} | {h.snippet[:170]}" for i, h in enumerate(top))
+    if by_i := await _decide_scores(query, lines, len(top)):
+        return by_i
+    res, _ = await call_structured(task="deep_rerank", version="v3", model=_Rerank, system=_RERANK_SYS,
+                                   user=f"Search: {query}\n\nResults:\n{fence(lines, len(lines) + 1)}", chain="fast", max_tokens=900,
+                                   cache_parts=(query, *[h.url for h in top]))
+    return {s.i: s.score for s in res.scores if 0 <= s.i < len(top)} if res else {}
+
+
 async def rerank(query: str, hits: list[Hit], keep: int = 10) -> list[Hit]:
     top = hits[:RERANK_TOP]
     if len(top) < 3:
         return hits
     try:
-        from jobhunterx.intelligence.llm_structured import call_structured, fence
-        lines = "\n".join(f"[{i}] {h.title[:110]} | {h.url[:120]} | {h.snippet[:170]}" for i, h in enumerate(top))
-        res, _ = await asyncio.wait_for(
-            call_structured(task="deep_rerank", version="v3", model=_Rerank, system=_RERANK_SYS,
-                            user=f"Search: {query}\n\nResults:\n{fence(lines, len(lines) + 1)}", chain="fast", max_tokens=900,
-                            cache_parts=(query, *[h.url for h in top])), RERANK_BUDGET_S)
+        by_i = await asyncio.wait_for(_ai_scores(query, top), RERANK_BUDGET_S)
     except Exception as exc:                       # no AI available: keep fusion order
         log.debug("deep_rerank_skipped", error=str(exc)[:80])
         return hits
-    if not res or not res.scores:
+    if not by_i:
         return hits
-    by_i = {s.i: s.score for s in res.scores if 0 <= s.i < len(top)}
     for i, h in enumerate(top):
         if i in by_i:
             h.score = h.score * (0.12 + by_i[i] / 10)     # meaning decides, fusion breaks ties

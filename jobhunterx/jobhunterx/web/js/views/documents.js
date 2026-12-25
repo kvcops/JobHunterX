@@ -7,17 +7,26 @@ import { DOC_KIND_LABEL, relTime, safeUrl } from '../lib/format.js';
 import { ResumePaper, LetterPaper, EditToolbar, clone, commitValue, commitActive, insertAt, removeAt, setPath, focusLater, fitSummary } from './doceditor.js';
 import { api } from '../lib/api.js';
 import { genKey } from '../state/domain.js';
+import { getState } from '../state/store.js';
+
+/** "experience[0]" in the reader's words: the heading that part has on the page. */
+function whereOf(doc, section) {
+  const m = /^(\w+)\[(\d+)\]$/.exec(section);
+  if (!m) return section.charAt(0).toUpperCase() + section.slice(1);
+  if (m[1] === 'experience') { const e = (doc.content.experience || [])[m[2]]; return e ? `${e.role} at ${e.company}` : 'Experience'; }
+  return m[1] === 'projects' ? 'Project' : `Paragraph ${Number(m[2]) + 1}`;
+}
 
 function Provenance({ doc }) {
   const p = doc.provenance;
   const [all, setAll] = useState(false);
   const rewrites = all ? p.rewrites : p.rewrites.slice(0, 6);
   return html`<section class="provenance">
-    <p class="muted small">Every AI edit is fact-checked against your profile. Edits that add numbers, tools or claims you never wrote are rejected and your original text is kept.</p>
+    <p class="muted small">Every AI edit is fact-checked against your profile. A line that adds a number, tool or claim you never wrote is sent back once to be fixed; if it still fails, it is not used.</p>
     ${p.warnings.map((w) => html`<${Notice} tone="warning">${w}</${Notice}>`)}
     ${doc.kind === 'resume' && (p.omitted_projects.length || p.omitted_experience.length) ? html`<p class="muted small">Left out to stay on one page (less relevant to this job): ${p.omitted_projects.length} project(s).</p>` : null}
     ${rewrites.length ? html`<ul class="rewrites">${rewrites.map((r) => html`<li class=${r.accepted ? 'ok' : 'rejected'}>
-      <${Badge} tone=${r.accepted ? 'success' : 'danger'}>${r.accepted ? 'Accepted' : 'Rejected'}</${Badge}> <span class="muted small">${r.section}</span>
+      <${Badge} tone=${r.accepted ? 'success' : 'danger'}>${r.accepted ? 'Accepted' : 'Rejected'}</${Badge}> <span class="muted small">${whereOf(doc, r.section)}</span>
       ${r.original ? html`<div class="diff-old">${r.original}</div>` : null}<div class="diff-new">${r.rewritten}</div>
       ${r.reason ? html`<div class="muted small">${r.reason}</div>` : null}</li>`)}</ul>` : html`<p class="muted">No AI rewrites — your original text was used.</p>`}
     ${p.rewrites.length > 6 ? html`<button type="button" class="link-btn" onClick=${() => setAll(!all)}>${all ? 'Show fewer' : `Show all ${p.rewrites.length}`}</button>` : null}
@@ -25,15 +34,27 @@ function Provenance({ doc }) {
   </section>`;
 }
 
-function TargetPanel({ t }) {
-  const kw = t.keywords || [];
-  const hit = new Set(t.matched || []);
-  const missing = kw.filter((k) => !hit.has(k));
+/** Which of the job's skills this resume shows, in words: what to add, and what honestly isn't there. No score. */
+function Coverage({ items }) {
+  const of = (st) => items.filter((i) => i.status === st);
+  const page = of('page'), profile = of('profile'), missing = of('missing');
+  const names = (list) => html`<span class="cov-list">${list.map((i) => html`<span class=${`cov cov-${i.status}`} key=${i.name}>${i.name}${i.required ? '' : html` <small>nice to have</small>`}${
+    i.status === 'missing' && i.near ? html` <small>closest you have: ${i.near.replace(/^\w+: /, '')}</small>` : ''}</span>`)}</span>`;
+  const group = (title, hint, list) => (list.length ? html`<div class="cov-group"><strong>${title}</strong> ${names(list)}${hint ? html`<p class="muted small">${hint}</p>` : null}</div>` : null);
+  return html`<details class="coverage" open=${profile.length > 0}>
+    <summary>Skills this job names: ${[`${page.length} on this page`, profile.length ? `${profile.length} only in your profile` : '', missing.length ? `${missing.length} not in your profile` : ''].filter(Boolean).join(', ')}</summary>
+    ${group('In your profile, but not on this page', 'You have these. Add them where they are true: in the skills list, or in the line about the work where you used them.', profile)}
+    ${group('Not in your profile', 'Left out on purpose. If you really have one, add it to your profile and generate again. If not, expect a question about it.', missing)}
+    ${group('Shown on this page', '', page)}
+  </details>`;
+}
+
+function TargetPanel({ t, coverage }) {
+  if (!t && !coverage.length) return null;
   return html`<div class="target-panel">
-    <div class="row space wrap"><span><span class="muted small">Tailored to</span> <strong>${t.title}</strong>${t.company ? html` <span class="muted">@ ${t.company}</span>` : null}
-      ${safeUrl(t.url) ? html` · <a href=${safeUrl(t.url)} target="_blank" rel="noopener noreferrer" class="small">posting</a>` : null}</span>
-      ${kw.length ? html`<${Badge} tone=${hit.size / kw.length >= 0.7 ? 'success' : hit.size / kw.length >= 0.4 ? 'warning' : 'danger'}>${hit.size}/${kw.length} job keywords</${Badge}>` : null}</div>
-    ${missing.length ? html`<p class="muted small">The job also asks for ${missing.map((k, i) => html`${i ? ', ' : ''}<span class="kw-miss">${k}</span>`)} — not in your profile, so not on your resume. Add one only if you really have it.</p>` : null}
+    ${t ? html`<div><span class="muted small">Tailored to</span> <strong>${t.title}</strong>${t.company ? html` <span class="muted">@ ${t.company}</span>` : null}
+      ${safeUrl(t.url) ? html` · <a href=${safeUrl(t.url)} target="_blank" rel="noopener noreferrer" class="small">posting</a>` : null}</div>` : null}
+    ${coverage.length ? html`<${Coverage} items=${coverage} />` : null}
   </div>`;
 }
 
@@ -53,10 +74,19 @@ function DocumentDetail({ docId }) {
   const timer = useRef(0);
   const paperRef = useRef(null);
   const styleTimer = useRef(0);
+  const pendingStyle = useRef(null);                   // a picked style the server doesn't have yet
   useEffect(() => { loadDocument(docId); }, [docId]);
   useEffect(() => { if (entry?.doc && draftRef.current === null) { draftRef.current = clone(entry.doc.content); setDraft(draftRef.current); } }, [entry?.doc]);
   useEffect(() => { if (entry?.doc && style === null) setStyle(entry.doc.style || 'classic'); }, [entry?.doc]);
-  useEffect(() => () => { clearTimeout(styleTimer.current); clearTimeout(timer.current); }, []);
+  // leaving within the short save delay must not lose the last edit (a deleted document, or another profile's, is gone from the store)
+  useEffect(() => () => {
+    clearTimeout(styleTimer.current); clearTimeout(timer.current);
+    if (!getState().docDetails[docId]) return;
+    (async () => {
+      if (unsaved.current) await updateDocument(docId, draftRef.current, { quiet: true });
+      if (pendingStyle.current) await saveDocumentStyle(docId, pendingStyle.current);
+    })();
+  }, []);
   if (!entry || entry.status === 'loading') return html`<div class="pane-pad"><${Skeleton} lines=${10} /></div>`;
   if (entry.status === 'error') return html`<div class="pane-pad"><${ErrorBox} message=${entry.error} onRetry=${() => loadDocument(docId)} /></div>`;
   const d = entry.doc;
@@ -106,10 +136,12 @@ function DocumentDetail({ docId }) {
     askLink: () => {},
   };
   const pickStyle = (id) => {
+    pendingStyle.current = id;
     setStyle(id);                                     // the preview changes right now: it is only CSS
     clearTimeout(styleTimer.current);
     styleTimer.current = setTimeout(async () => {     // the stored PDF follows once the user stops clicking
       setStyleBusy(true);
+      pendingStyle.current = null;
       await saveDocumentStyle(docId, id);
       setStyleBusy(false);
     }, 500);
@@ -136,7 +168,7 @@ function DocumentDetail({ docId }) {
           <button type="button" class="icon-btn" aria-label="Delete document" onClick=${() => deleteDocument(d.id)}><${Icon} name="trash" size=${16} /></button></div>
       </div>
       <${StylePicker} styles=${styles} value=${shown} onChange=${pickStyle} busy=${styleBusy} />
-      ${d.target ? html`<${TargetPanel} t=${d.target} />` : null}
+      <${TargetPanel} t=${d.target} coverage=${d.provenance.coverage || []} />
       ${d.stale ? html`<${Notice} tone="warning">Your profile changed after this was generated. Regenerate it to include the latest information.</${Notice}>` : null}
       <${Tabs} size="sm" label="Document sections" value=${tab} onChange=${setTab}
         tabs=${[{ key: 'page', label: 'Page' }, { key: 'prov', label: 'What changed', count: d.provenance.rewrites.length }]} />
@@ -145,7 +177,7 @@ function DocumentDetail({ docId }) {
     <div class="detail-body scroll paper-stage" key=${tab} ref=${paperRef}>
       <${SnapFilter} />
       ${tab === 'page' ? html`
-        ${ed.editing ? html`<${EditToolbar} ed=${ed} layout=${body.layout} canLayout=${!isLetter} status=${status}
+        ${ed.editing ? html`<${EditToolbar} ed=${ed} layout=${body.layout} canLayout=${d.kind === 'resume'} status=${status}
           onLayout=${(v) => { if (v !== body.layout) change(setPath(draftRef.current, 'layout', v), { now: true }); }} />` : null}
         ${hidden ? html`<div class="fit-note" role="status"><${Icon} name="info" size=${14} /> To stay on one page the PDF leaves out ${hidden} (faded below). Shorten a line or remove something to bring them back.</div>` : null}
         ${isLetter ? html`<${LetterPaper} ed=${ed} style=${shown} />` : html`<${ResumePaper} ed=${ed} style=${shown} fit=${d.fit} kind=${d.kind} />`}`

@@ -140,8 +140,7 @@
   img, video, canvas, svg { max-width: 100%; }
 }
 @media (max-width: 900px) and (hover: none) {
-  /* no hover on touch: the save star is always visible and no card jumps on tap */
-  .job-card > .save-btn { opacity: 1; transform: none; }
+  /* no hover on touch: no card jumps on tap */
   .job-card:hover, .feed-item.is-link:hover, .todo:hover { transform: none; }
 }
 @media (max-width: 520px) {
@@ -152,6 +151,9 @@
   .detail-header { flex-direction: row; align-items: flex-start; }
   .results { padding: 10px 10px 0; }
   .job-list { margin: 0 -10px; padding: 2px 10px 12px; }
+  .view-discover .results-head { margin: 0 -10px; padding: var(--sp-2) 10px; }
+  .search-summary { flex-wrap: nowrap; }
+  .search-summary .ss-item { min-width: 0; padding: 4px 8px; font-size: .75rem; }
   .search-box { padding: 14px 12px 12px; }
   .run-strip { padding: 12px; }
   .list-foot { flex-wrap: wrap; gap: 6px; }
@@ -214,7 +216,7 @@
   .nav-sheet-list .nav-count { margin-left: auto; }
 
   /* Discover: the tabs and filter stay in reach while the list scrolls */
-  .results-head { position: sticky; top: var(--top-h); z-index: 6; margin: 0; padding: var(--sp-2) 0;
+  .results-head { position: sticky; top: var(--top-h); z-index: 6; margin: 0 -14px; padding: var(--sp-2) 14px;
     background: color-mix(in srgb, var(--card-solid) 94%, transparent); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
     border-bottom: 1px solid var(--line); }
 }

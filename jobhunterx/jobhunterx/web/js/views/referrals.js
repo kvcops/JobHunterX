@@ -4,6 +4,7 @@ import { html, useEffect, useRef, useState, useCallback } from '../lib/preact.js
 import { Button, Badge, EmptyState, ErrorBox, Notice, PageHead, Skeleton, Icon } from '../components/ui.js';
 import { loopApi, ASK_STATUSES, ASK_LABEL, RELATIONS, RELATION_LABEL } from '../lib/api_loop.js';
 import { relTime, safeUrl } from '../lib/format.js';
+import { toast, errorText } from '../actions.js';
 
 const ASK_TONE = { to_ask: 'neutral', asked: 'info', agreed: 'success', referred: 'success', declined: 'danger', no_reply: 'warning' };
 const EMPTY = { name: '', company: '', relation: 'alumni', linkedin_url: '', position: '', notes: '' };
@@ -49,7 +50,7 @@ function ImportCsv({ onDone }) {
   return html`<div class="ref-import">
     <input ref=${ref} type="file" accept=".csv,text/csv" hidden onChange=${pick} />
     <${Button} size="sm" icon="upload" busy=${busy} onClick=${() => ref.current && ref.current.click()}>Import LinkedIn connections</${Button}>
-    <span class="small muted">LinkedIn → Settings → Data privacy → Get a copy of your data → Connections. Upload the Connections.csv you get.</span>
+    <span class="small muted">LinkedIn → Settings → Data privacy → Get a copy of your data → Connections. Upload the Connections.csv you get. Newer files may leave out company, role and email: names are still imported, and Today asks for the company when you pick someone.</span>
     ${msg ? html`<span class="small" role="status">${msg}</span>` : null}
   </div>`;
 }
@@ -58,8 +59,10 @@ function ContactRow({ c, onChanged }) {
   const [edit, setEdit] = useState(false);
   const [notes, setNotes] = useState(c.notes || '');
   const [relation, setRelation] = useState(c.relation);
-  const save = async () => { await loopApi.updateContact(c.id, { notes, relation }); setEdit(false); onChanged(); };
-  const remove = async () => { await loopApi.deleteContact(c.id); onChanged(); };
+  const [busy, setBusy] = useState(false);
+  const run = async (call) => { setBusy(true); try { await call(); setEdit(false); onChanged(); } catch (x) { toast(errorText(x), 'danger'); } finally { setBusy(false); } };
+  const save = () => run(() => loopApi.updateContact(c.id, { notes, relation }));
+  const remove = () => run(() => loopApi.deleteContact(c.id));
   return html`<tr>
     <td data-label="Name"><strong>${c.name}</strong>${c.position ? html`<div class="small muted">${c.position}</div>` : null}</td>
     <td data-label="Company">${c.company || html`<span class="muted">—</span>`}</td>
@@ -70,8 +73,8 @@ function ContactRow({ c, onChanged }) {
       : html`<span class="small muted">${c.notes}</span>`}</td>
     <td class="ref-actions"><div class="row gap ref-actions-in">
       ${safeUrl(c.linkedin_url) ? html`<a class="btn btn-sm" href=${safeUrl(c.linkedin_url)} target="_blank" rel="noopener noreferrer" aria-label=${`${c.name} on LinkedIn`}><${Icon} name="external" size=${14} /></a>` : null}
-      ${edit ? html`<${Button} size="sm" icon="check" onClick=${save}>Save</${Button}>` : html`<${Button} size="sm" onClick=${() => setEdit(true)}>Edit</${Button}>`}
-      <${Button} size="sm" icon="trash" aria-label=${`Delete ${c.name}`} onClick=${remove} />
+      ${edit ? html`<${Button} size="sm" icon="check" busy=${busy} onClick=${save}>Save</${Button}>` : html`<${Button} size="sm" onClick=${() => setEdit(true)}>Edit</${Button}>`}
+      <${Button} size="sm" icon="trash" aria-label=${`Delete ${c.name}`} disabled=${busy} onClick=${remove} />
     </div></td>
   </tr>`;
 }
@@ -80,7 +83,7 @@ function AskCard({ a, onChanged }) {
   const [busy, setBusy] = useState(false);
   const act = async (body) => {
     setBusy(true);
-    try { await loopApi.updateAsk(a.id, body); onChanged(); } catch (x) { window.alert(x.message || String(x)); } finally { setBusy(false); }
+    try { await loopApi.updateAsk(a.id, body); onChanged(); } catch (x) { toast(errorText(x), 'danger'); } finally { setBusy(false); }
   };
   const next = { to_ask: 'asked', asked: 'agreed', agreed: 'referred' }[a.status];
   return html`<article class="ref-ask">
@@ -102,17 +105,20 @@ export function ReferralsView() {
   const [total, setTotal] = useState(0);
   const [asks, setAsks] = useState(null);
   const [error, setError] = useState('');
+  const seq = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++seq.current;                     // a slow answer for an older search text is dropped
     setError('');
     try {
       const [c, a] = await Promise.all([loopApi.contacts({ q, limit: 500 }), loopApi.asks()]);
+      if (mine !== seq.current) return;
       setContacts(c.contacts); setTotal(c.total); setAsks(a.asks);
-    } catch (x) { setError(x.message || String(x)); }
+    } catch (x) { if (mine === seq.current) setError(x.message || String(x)); }
   }, [q]);
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t); }, [load]);
 
   return html`<div class="view view-referrals">
-    <${PageHead} title="Referrals" sub="A referral gets your resume read. Keep the people you know here, and ask them for the jobs that fit." />
+    <${PageHead} title="Referrals" sub="People who know your work are the best first message. Keep them here, and ask them about the jobs that fit." />
     <div class="page-scroll"><div class="page-stack">
     ${error ? html`<${ErrorBox} message=${error} onRetry=${load} />` : null}
     <section class="card pad stack" aria-labelledby="ref-asks-h">
@@ -125,7 +131,7 @@ export function ReferralsView() {
             ${col.map((a) => html`<${AskCard} key=${a.id} a=${a} onChanged=${load} />`)}
           </div>`;
         })}
-      </div>` : html`<${Notice}>No asks yet. Open a job whose next step is “Get a referral” to see who you know there.</${Notice}>`}
+      </div>` : html`<${Notice}>No asks yet. Today asks who you know at companies with a job that fits you.</${Notice}>`}
     </section>
     <section class="card pad stack" aria-labelledby="ref-contacts-h">
       <div class="row space wrap"><h2 class="card-title" id="ref-contacts-h">Contacts <span class="count-pill">${total}</span></h2>

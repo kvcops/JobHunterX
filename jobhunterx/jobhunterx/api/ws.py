@@ -10,6 +10,7 @@ background work) go to the admin. Without login every client gets every event, a
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from datetime import datetime, timezone
@@ -21,6 +22,8 @@ from jobhunterx.config import auth_ctx
 from jobhunterx.config.logging import get_logger
 
 log = get_logger("ws")
+
+SEND_TIMEOUT_S = 5.0         # searches await every broadcast: a phone that stopped reading must not hold them up
 
 
 def conn_meta(websocket: WebSocket) -> dict:
@@ -89,7 +92,7 @@ class ConnectionManager:
                     disconnected.append(connection)
                 continue
             try:
-                await connection.send_text(message)
+                await asyncio.wait_for(connection.send_text(message), SEND_TIMEOUT_S)
             except Exception:
                 disconnected.append(connection)
         for conn in disconnected:
@@ -98,7 +101,7 @@ class ConnectionManager:
     async def _close(self, conn: WebSocket, code: int = 4401) -> None:
         self.disconnect(conn)
         try:
-            await conn.close(code=code)
+            await asyncio.wait_for(conn.close(code=code), 2)
         except Exception:
             pass
 

@@ -11,8 +11,8 @@ from typing import Any, Awaitable, Callable, Optional
 from jobhunterx import storage
 from jobhunterx.domain.candidate import CandidateProfile, CandidateSnapshot
 from jobhunterx.domain.documents import GeneratedDocument
-from jobhunterx.generation import render, styles
-from jobhunterx.generation.content import header_for
+from jobhunterx.generation import coverage, render, styles
+from jobhunterx.generation.content import header_for, profile_text
 from jobhunterx.generation.cover_letter import generate_cover_letter
 from jobhunterx.generation.cv import generate_cv
 from jobhunterx.generation.resume import generate_resume
@@ -72,6 +72,7 @@ async def generate_for_job(job_id: str, kind: str, profile: CandidateProfile, sn
         if kind == "resume":
             doc = await generate_resume(profile, snapshot, posting)
             pdf, pages, doc.fit = await asyncio.to_thread(render.render_resume_fit, doc.content)
+            coverage.refresh(doc, profile_text(profile))
         else:
             doc = await generate_cover_letter(profile, snapshot, posting, match)
             pdf, pages = await asyncio.to_thread(render.render_cover_letter, doc.content,
@@ -152,28 +153,6 @@ def _title_company_guess(text: str) -> tuple[str, str]:
     return (head if 2 <= len(head) <= 80 else ""), ""
 
 
-def keyword_report(content: dict, job: JobPosting) -> tuple[list[str], list[str]]:
-    """The job's named skills, and which of them the finished resume shows (ATS keyword coverage)."""
-    from jobhunterx.generation.richtext import plain
-    from jobhunterx.intelligence.text import any_term_in_text
-
-    text = plain(" ".join(_strings(content)))
-    req = job.requirements
-    terms = list(dict.fromkeys([*req.required_skills, *req.preferred_skills]))[:30]
-    matched = [t for t in terms if any_term_in_text([t, *req.skill_aliases.get(t, [])], text)]
-    return terms, matched
-
-
-def _strings(v: Any) -> list[str]:
-    if isinstance(v, str):
-        return [v]
-    if isinstance(v, dict):
-        return [x for k, val in v.items() if k not in ("item_links",) for x in _strings(val)]
-    if isinstance(v, list):
-        return [x for val in v for x in _strings(val)]
-    return []
-
-
 KINDS = ("resume", "cv", "cover_letter")
 
 
@@ -199,11 +178,9 @@ async def generate_custom(profile: CandidateProfile, snapshot: CandidateSnapshot
             doc.content["layout"] = layout if layout in LAYOUTS else "single"
             doc.style = style
             doc.title, doc.focus = name("Resume"), job.title
-            terms, matched = keyword_report(doc.content, job)
-            doc.target = {"title": job.title, "company": job.company, "url": url.strip(), "keywords": terms,
-                          "aliases": {t: job.requirements.skill_aliases.get(t, []) for t in terms},
-                          "matched": matched, "method": job.requirements.method}
+            doc.target = {"title": job.title, "company": job.company, "url": url.strip()}
             pdf, pages, doc.fit = await asyncio.to_thread(render.render_resume_fit, doc.content, doc.style)
+            coverage.refresh(doc, profile_text(profile))
             return await _store(doc, pdf, pages)
 
         async def cv():
@@ -268,12 +245,7 @@ async def update_document(doc: GeneratedDocument, content: dict[str, Any], profi
     else:
         raise ValueError(f"Unsupported document kind: {doc.kind}")
     doc.content = normalized
-    if doc.target.get("keywords"):          # a custom resume: keep its keyword coverage true to the edited text
-        from jobhunterx.generation.richtext import plain
-        from jobhunterx.intelligence.text import any_term_in_text
-        text = plain(" ".join(_strings(normalized)))
-        aliases = doc.target.get("aliases") or {}
-        doc.target["matched"] = [t for t in doc.target["keywords"] if any_term_in_text([t, *aliases.get(t, [])], text)]
+    coverage.refresh(doc, profile_text(profile))          # keep the report true to the edited text
     doc.page_count = pages
     doc.has_pdf = bool(pdf)
     doc.updated_at = datetime.now(timezone.utc)

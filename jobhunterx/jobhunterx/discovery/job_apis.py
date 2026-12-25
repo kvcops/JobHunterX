@@ -26,6 +26,7 @@ from typing import Awaitable, Callable, Optional
 import httpx
 
 from jobhunterx.config.logging import get_logger
+from jobhunterx.discovery.net import per_loop
 from jobhunterx.domain.common import WorkMode
 from jobhunterx.domain.job import FieldCheck, JobPosting, Salary, SourceRef
 from jobhunterx.intelligence.text import common_words, title_overlap
@@ -73,16 +74,12 @@ def _when(value) -> Optional[datetime]:
         return None
 
 
-_client: Optional[tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = None
+_clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
 
 
 def _http() -> httpx.AsyncClient:
-    global _client
-    loop = asyncio.get_running_loop()
-    if _client is None or _client[0] is not loop or _client[1].is_closed:
-        _client = (loop, httpx.AsyncClient(headers=_HEADERS, timeout=12, follow_redirects=True,
-                                           limits=httpx.Limits(max_connections=CONCURRENCY + 2)))
-    return _client[1]
+    return per_loop(_clients, lambda: httpx.AsyncClient(headers=_HEADERS, timeout=12, follow_redirects=True,
+                                                        limits=httpx.Limits(max_connections=CONCURRENCY + 2)))
 
 
 async def _json(url: str, *, params: Optional[dict] = None, headers: Optional[dict] = None):
@@ -287,7 +284,7 @@ def status(settings) -> dict:
     """Which of these sources are on (for the UI and for the search's own log)."""
     return {"adzuna": adzuna_credentials(getattr(settings, "adzuna_api_key", None)) is not None,
             "hackernews": bool(getattr(settings, "enable_hn_source", False)),
-            "yc": bool(getattr(settings, "enable_yc_source", True)),
+            "yc": bool(getattr(settings, "enable_yc_source", False)),
             "reddit": bool(getattr(settings, "enable_reddit_source", True)),
             "founders": bool(getattr(settings, "enable_founder_posts", True))}
 

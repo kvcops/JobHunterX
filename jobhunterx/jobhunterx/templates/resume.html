@@ -10,7 +10,6 @@
   @frame side { left: {{ g.mx }}mm; width: {{ g.sw }}mm; top: {{ g.top }}mm; height: {{ g.h }}mm; }
 }
 .skill-block { margin-bottom: 3px; font-size: {{ font_size_skill }}; }
-.side ul { padding-left: 10px; }
 {% endif %}
 </style></head>
 <body>
@@ -21,71 +20,64 @@
 
 {# A title line with an optional right-aligned part (dates, links). Explicit widths: without them the PDF engine splits
    the row 50/50 and a short institution name wraps under itself while the right half sits empty. #}
-{% macro row(right, rw=24) %}<table class="row"><tr><td width="{{ 100 - rw if right|trim else 100 }}%">{{ caller() }}</td>
+{% macro row(right, rw) %}{% if two %}{% set rw = rw + 8 %}{% endif %}<table class="row"><tr><td width="{{ 100 - rw if right|trim else 100 }}%">{{ caller() }}</td>
 {% if right|trim %}<td class="right" width="{{ rw }}%">{{ right }}</td>{% endif %}</tr></table>{% endmacro %}
 
 {% macro dates(a, b) %}{{ a }}{% if a and b %} – {% endif %}{{ b }}{% endmacro %}
 
-{% macro summary() %}{% if doc.summary and not hide_summary %}<div class="section"><div class="section-title">{{ "Summary"|cap(s) }}</div><div>{{ doc.summary|rich }}</div></div>{% endif %}{% endmacro %}
+{% macro summary(stacked) %}{% if doc.summary and not hide_summary %}<div class="section"><div class="section-title">{{ "Summary"|cap(s) }}</div><div>{{ doc.summary|rich }}</div></div>{% endif %}{% endmacro %}
 
 {% macro skills(stacked) %}{% if doc.skills %}<div class="section"><div class="section-title">{{ "Skills"|cap(s) }}</div>
 {% if stacked %}{% for g in doc.skills[:max_skill_groups] %}<div class="skill-block"><span class="row-title">{{ g.category|rich }}</span><br>{{ g["items"] | map("rich") | join(', ') }}</div>{% endfor %}
-{% else %}{% set groups = doc.skills[:max_skill_groups] %}{% for g in groups %}<div class="skill-line">{% if not (groups|length == 1 and g.category|lower in ('skills', 'other')) %}<b>{{ g.category|rich }}:</b> {% endif %}{{ g["items"] | map("rich") | join(', ') }}</div>{% endfor %}{% endif %}
+{% else %}{% set groups = doc.skills[:max_skill_groups] %}<div class="skill-lines">{% for g in groups %}{% if not (groups|length == 1 and g.category|lower in ('skills', 'other')) %}<b>{{ g.category|rich }}:</b> {% endif %}{{ g["items"] | map("rich") | join(', ') }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}
 </div>{% endif %}{% endmacro %}
 
-{% macro experience() %}{% if doc.experience %}<div class="section"><div class="section-title">{{ "Experience"|cap(s) }}</div>
+{% macro experience(stacked) %}{% if doc.experience %}<div class="section"><div class="section-title">{{ "Experience"|cap(s) }}</div>
 {% for e in doc.experience[:max_experience] %}
 {% call row(dates(e.start, e.end), 22) %}<span class="row-title">{{ e.role|rich }}{% if e.company %} — {{ e.company|rich }}{% endif %}</span>{% if e.location %} <span class="row-sub">· {{ e.location }}</span>{% endif %}{% endcall %}
-{% if e.bullets %}<ul>{% for b in e.bullets[:max_bullets_per_exp] %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}
+{% if e.bullets %}<ul>{% for b in e.bullets[:max_bullets_per_exp] %}<li{% if loop.last %} class="last"{% endif %}>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}
 {% endfor %}</div>{% endif %}{% endmacro %}
 
-{% macro projects() %}{% if doc.projects and max_projects > 0 %}<div class="section"><div class="section-title">{{ "Projects"|cap(s) }}</div>
+{% macro projects(stacked) %}{% if doc.projects and max_projects > 0 %}<div class="section"><div class="section-title">{{ "Projects"|cap(s) }}</div>
 {% for p in doc.projects[:max_projects] %}
 {% call row(links(p.links) if p.links else '', 28) %}<span class="row-title">{{ p.title|rich }}</span>{% if p.technologies %} <span class="row-sub">· {{ p.technologies | join(', ') }}</span>{% endif %}{% endcall %}
-{% if p.description %}<div class="proj-desc">{{ p.description|rich }}</div>{% else %}<div class="proj-gap">&nbsp;</div>{% endif %}
+{% if p.bullets %}<ul class="proj-list">{% for b in p.bullets[:max_bullets_per_project] %}<li{% if loop.last %} class="last"{% endif %}>{{ b|rich }}</li>{% endfor %}</ul>
+{% elif p.description %}<div class="proj-desc">{{ p.description|rich }}</div>{% else %}<div class="proj-gap">&nbsp;</div>{% endif %}
 {% endfor %}</div>{% endif %}{% endmacro %}
 
 {% macro education(stacked) %}{% if doc.education %}<div class="section"><div class="section-title">{{ "Education"|cap(s) }}</div>
 {% for e in doc.education[:max_education] %}
 {% if stacked %}<div class="skill-block"><span class="row-title">{{ e.degree|rich }}</span>{% if e.institution %}<br>{{ e.institution|rich }}{% endif %}{% if e.university %} <span class="row-sub">({{ e.university }})</span>{% endif %}
 <br><span class="row-sub">{{ e.start }}{% if e.start and e.end %} – {% endif %}{{ e.end }}{% if e.grade %} · {{ e.grade }}{% endif %}</span></div>
-{% else %}{% call row(dates(e.start, e.end), 20) %}<span class="row-title">{{ e.degree|rich }}</span>{% if e.institution %} — {{ e.institution|rich }}{% endif %}{% if e.university %} <span class="row-sub">({{ e.university }})</span>{% endif %}{% if e.grade %} <span class="row-sub">· {{ e.grade }}</span>{% endif %}{% endcall %}{% endif %}
+{% else %}{% call row(dates(e.start, e.end), 14 if (e.start ~ e.end)|length <= 8 else 24) %}<span class="row-title">{{ e.degree|rich }}</span>{% if e.institution %} — {{ e.institution|rich }}{% endif %}{% if e.university %} <span class="row-sub">({{ e.university }})</span>{% endif %}{% if e.grade %} <span class="row-sub">· {{ e.grade }}</span>{% endif %}{% endcall %}{% endif %}
 {% endfor %}</div>{% endif %}{% endmacro %}
 
 {% macro certifications(stacked) %}{% if doc.certifications and max_certs > 0 %}<div class="section"><div class="section-title">{{ "Certifications"|cap(s) }}</div>
-{% if stacked %}<ul>{% for x in doc.certifications[:max_certs] %}<li>{% if il.get(x) %}<a href="{{ il[x][0].url }}">{{ x|rich }}</a>{% else %}{{ x|rich }}{% endif %}</li>{% endfor %}</ul>
+{% if stacked %}<ul>{% for x in doc.certifications[:max_certs] %}<li{% if loop.last %} class="last"{% endif %}>{% if il.get(x) %}<a href="{{ il[x][0].url }}">{{ x|rich }}</a>{% else %}{{ x|rich }}{% endif %}</li>{% endfor %}</ul>
 {% else %}<div>{% for x in doc.certifications[:max_certs] %}{% if il.get(x) %}<a href="{{ il[x][0].url }}">{{ x|rich }}</a>{% else %}{{ x|rich }}{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
 </div>{% endif %}{% endmacro %}
 
-{% macro achievements() %}{% if doc.achievements and max_achievements > 0 %}<div class="section"><div class="section-title">{{ "Achievements"|cap(s) }}</div><ul>{% for a in doc.achievements[:max_achievements] %}<li>{{ a|rich }}{% for l in il.get(a, [])[:1] %} · <a href="{{ l.url }}">{{ l.text or l.label }}</a>{% endfor %}</li>{% endfor %}</ul></div>{% endif %}{% endmacro %}
+{% macro achievements() %}{% if doc.achievements and max_achievements > 0 %}<div class="section"><div class="section-title">{{ "Achievements"|cap(s) }}</div><ul>{% for a in doc.achievements[:max_achievements] %}<li{% if loop.last %} class="last"{% endif %}>{{ a|rich }}{% for l in il.get(a, [])[:1] %} · <a href="{{ l.url }}">{{ l.text or l.label }}</a>{% endfor %}</li>{% endfor %}</ul></div>{% endif %}{% endmacro %}
 
 {% macro simple_list(key, title) %}{% if doc[key] and max_extras > 0 %}<div class="section"><div class="section-title">{{ title|cap(s) }}</div><div>{{ doc[key][:max_extras] | map("rich") | join(' · ') }}</div></div>{% endif %}{% endmacro %}
 
 {% macro header() %}
-{% if s.align == 'center' %}
-<div class="name" style="text-align:center">{{ c.header.name }}</div>
-{% if c.headline %}<div class="headline" style="text-align:center">{{ c.headline|rich }}</div>{% endif %}
-<div class="contact" style="text-align:center">{{ [c.header.email, c.header.phone, c.header.location] | select | join(' · ') }}
+<div class="name" style="text-align:{{ s.align }}">{{ c.header.name }}</div>
+{% if c.headline %}<div class="headline" style="text-align:{{ s.align }}">{{ c.headline|rich }}</div>{% endif %}
+<div class="contact" style="text-align:{{ s.align }}">{{ [c.header.email, c.header.phone, c.header.location] | select | join(' · ') }}
 {% if c.header.links %}<br>{{ links(c.header.links) }}{% endif %}</div>
-{% else %}
-<table><tr>
-  <td><div class="name">{{ c.header.name }}</div>{% if c.headline %}<div class="headline">{{ c.headline|rich }}</div>{% endif %}</td>
-  <td class="contact" style="text-align:right">
-    {{ [c.header.email, c.header.phone, c.header.location] | select | join(' · ') }}<br>{{ links(c.header.links) }}
-  </td>
-</tr></table>
-{% endif %}
 {% if s.hdr %}<div class="hdr-rule">&nbsp;</div>{% endif %}
 {% endmacro %}
 
+{% set blocks = {'summary': summary, 'skills': skills, 'experience': experience, 'projects': projects, 'education': education} %}
 {% if two %}
 <div id="hdr">{{ header() }}</div>
 <div class="side">{{ skills(true) }}{{ education(true) }}{{ certifications(true) }}{{ simple_list('languages', 'Languages') }}{{ simple_list('competitions', 'Competitions') }}</div>
 <pdf:nextframe />
-{{ summary() }}{{ experience() }}{{ projects() }}{{ achievements() }}
+{% for k in order if k not in ('skills', 'education') %}{{ blocks[k](false) }}{% endfor %}{{ achievements() }}
 {% else %}
 {{ header() }}
-{{ summary() }}{{ skills(false) }}{{ experience() }}{{ projects() }}{{ education(false) }}{{ certifications(false) }}{{ achievements() }}
+{% for k in order %}{{ blocks[k](false) }}{% endfor %}{{ certifications(false) }}{{ achievements() }}
 {{ simple_list('competitions', 'Competitions') }}{{ simple_list('languages', 'Languages') }}
 {% endif %}
 </body></html>

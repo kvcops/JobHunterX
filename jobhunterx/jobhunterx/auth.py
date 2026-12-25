@@ -21,6 +21,7 @@ import hmac
 import json
 import re
 import secrets
+import shutil
 import time
 import uuid
 from datetime import datetime, timezone
@@ -93,12 +94,17 @@ def _verify_sync(password: str, stored: str) -> bool:
         return False
 
 
+_hash_slots = asyncio.Semaphore(2)     # ~16 MB each: a burst of logins must not take the memory or every worker thread
+
+
 async def hash_password(password: str) -> str:
-    return await asyncio.to_thread(_hash_sync, password)
+    async with _hash_slots:
+        return await asyncio.to_thread(_hash_sync, password)
 
 
 async def verify_password(password: str, stored: str) -> bool:
-    return await asyncio.to_thread(_verify_sync, password, stored)
+    async with _hash_slots:
+        return await asyncio.to_thread(_verify_sync, password, stored)
 
 
 _dummy_hash: Optional[str] = None     # an unknown username costs the same time as a wrong password
@@ -578,15 +584,17 @@ async def login(body: LoginIn, request: Request):
     wait = _locked(keys)
     if wait:
         raise HTTPException(429, f"Too many wrong tries. Try again in {max(1, wait // 60)} min.")
+    _failed(keys)               # counted before the slow check (undone on success), so parallel guesses can't all slip past
     async with _conn() as db:
         row = await (await db.execute("SELECT id, username, password_hash, is_admin, disabled FROM users WHERE username = ?",
                                       (username,))).fetchone()
     ok = await verify_password(body.password, row[2] if row else _dummy())
     if not row or not ok or row[4]:
-        _failed(keys)
         log.warning("login_failed", username=username[:40], ip=keys[0][3:])
         raise HTTPException(401, "Wrong username or password.")
     _fails.pop(keys[1], None)
+    if _fails.get(keys[0]):
+        _fails[keys[0]].pop()
     token, expires = await _new_session(row[0], request)
     log.info("login", username=row[1])
     return _signed_in(row[0], row[1], bool(row[3]), token, expires, request)
@@ -780,6 +788,8 @@ async def delete_user(user_id: str):
     async with _conn() as db:
         await db.execute("DELETE FROM users WHERE id = ?", (user_id,))
         await db.commit()
+    from jobhunterx.agents.browser_agent import _STEALTH_USER_DATA_DIR
+    await asyncio.to_thread(shutil.rmtree, _STEALTH_USER_DATA_DIR / "users" / user_id, True)      # their site logins
     _row_cache.clear()
     log.info("user_deleted", username=target["username"])
     return {"users": await _user_rows()}

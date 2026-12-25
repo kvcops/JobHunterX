@@ -25,12 +25,13 @@ from jobhunterx.domain.candidate import CandidateSnapshot, SkillEvidence, norm_t
 from jobhunterx.domain.common import Seniority, WorkMode
 from jobhunterx.domain.job import JobPosting
 from jobhunterx.domain.match import ConstraintResult, ExperienceFit, MatchAssessment, ScoreComponent
+from jobhunterx.intelligence.places import country_key
 from jobhunterx.intelligence.policy import Policy, get_policy
 from jobhunterx.intelligence import scam as scam_rules
 from jobhunterx.intelligence.reach import assess_reach
 from jobhunterx.intelligence.text import term_in_text, tokens
 
-ENGINE_VERSION = "match-v6"   # v6: field-neutral wording (v5: education / experience can meet requirements)
+ENGINE_VERSION = "match-v8"   # v8: country codes and country-only postings, internships, a floor on required skills. v7: early career: "good" needs evidence on level and skills; old posts warned
 
 # Warnings whose dimension is already a scored component (a stretch on experience lowers "Experience fit"): they
 # explain the score, they don't multiply it down a second time. Only warnings about things the components don't
@@ -76,11 +77,18 @@ def _skill_credit(name: str, aliases: list[str], snapshot: CandidateSnapshot, po
     return 0.0, None, False
 
 
+def _is_basic(name: str, links: Optional[dict[str, dict]]) -> bool:
+    return ((links or {}).get(name) or {}).get("relation") == "basic"
+
+
 def _coverage(skills: list[str], aliases: dict[str, list[str]], snapshot: CandidateSnapshot, pol: Policy,
               candidate_text: str = "", links: Optional[dict[str, dict]] = None):
     index = snapshot.skill_index()
     matched, partial, missing, credits = [], [], [], []
     for name in skills:
+        if _is_basic(name, links):          # Git, debugging, teamwork: has it, but it says nothing about THIS job
+            matched.append(name)
+            continue
         c, ev, adj = _skill_credit(name, aliases.get(name, []), snapshot, pol, index, candidate_text, (links or {}).get(name))
         credits.append(c)
         if c and not adj:
@@ -170,22 +178,29 @@ def _place_forms(snapshot: CandidateSnapshot) -> tuple[set[str], set[str]]:
 _WORLDWIDE = re.compile(r"(?i)\b(anywhere|worldwide|global(ly)?|international|any location|all locations)\b")
 
 
+def _only_country(loc_text: str, countries: set[str]) -> bool:
+    """'India' or 'IN; India' — no city, state or office named."""
+    keys = {country_key(c) for c in countries}
+    parts = [p.strip() for p in re.split(r"[;,/|()]| - ", loc_text) if p.strip()]
+    return all(country_key(p) in keys for p in parts)
+
+
 def _location_check(snapshot: CandidateSnapshot, job: JobPosting) -> tuple[ConstraintResult, float]:
     cities, countries = _place_forms(snapshot)
-    home = norm_term(snapshot.home_country)
+    home = country_key(snapshot.home_country)
     loc_text = "; ".join([job.location_raw, *job.locations])
     job_cities = {norm_term(c) for c in job.locations if c}
-    job_countries = {norm_term(c) for c in job.countries if c}
+    job_countries = {country_key(c) for c in job.countries if c}
     # Candidate place names (incl. AI-provided aliases) found in the job's location text.
     city_hits = {c for c in cities if term_in_text(c, loc_text)}
-    country_hits = {c for c in countries if term_in_text(c, loc_text)} | (job_countries & countries)
+    country_hits = {c for c in countries if term_in_text(c, loc_text)} | (job_countries & {country_key(c) for c in countries})
     modes = set(snapshot.work_modes)
 
     def res(status, detail, pref):
         return ConstraintResult(key="location", label="Location & work mode", status=status, detail=detail), pref
 
     if job.work_mode == WorkMode.REMOTE:
-        restricted = {norm_term(c) for c in job.remote_countries}
+        restricted = {country_key(c) for c in job.remote_countries if c}
         named = list(job.remote_countries)
         # "Remote · Belgium" with no "worldwide/anywhere" means remote within Belgium, not open to the world.
         if not restricted and job_countries and not _WORLDWIDE.search(loc_text):
@@ -209,6 +224,9 @@ def _location_check(snapshot: CandidateSnapshot, job: JobPosting) -> tuple[Const
         return res("pass", f"{job.work_mode.value.title() if job.work_mode != WorkMode.UNKNOWN else 'Located'} in {where} — one of your locations.", 1.0)
     if not cities and (country_hits or not job_countries):
         return res("pass", "In your country (no preferred cities set).", 0.8)
+
+    if country_hits and not job_cities and _only_country(loc_text, countries):
+        return res("unknown", f"The posting names only the country ({snapshot.home_country}) — check which city.", 0.6)
 
     label = ", ".join(job.locations or job.countries) or job.location_raw
     if job_countries:
@@ -268,7 +286,7 @@ def experience_band(req_min: float, req_max: Optional[float], years: float) -> t
                           "filter by years, so don't wait to be found.")
     if gap <= 2.0:                        # a fresher on "2+", or 1.5 years on "3+"
         return "stretch", ("A stretch: worth it with a referral and one project that proves the core skill. "
-                           "A cold application alone rarely gets read.")
+                           "A cold application alone is a long shot.")
     return "out_of_range", ""
 
 
@@ -392,10 +410,11 @@ def assess(
         unknown.add("seniority_alignment")
     else:
         diff = js.rank - cs.rank
-        if early and diff >= pol.seniority_warn_steps and exp.band in ("reachable", "direct"):
-            # the years asked are within reach; a "mid" label on the same posting does not make it twice as far
+        if early and diff >= pol.seniority_warn_steps and js.rank <= Seniority.MID.rank \
+                and exp.band in ("reachable", "direct", "stretch"):
+            # the years decide; a "mid" label on the same posting does not make it twice as far. A senior label does.
             constraints.append(ConstraintResult(key="seniority", label="Seniority", status="warn", hard=False,
-                                                detail=f"{js.value.title()}-level title, but the years asked are within reach."))
+                                                detail=f"{js.value.title()}-level title, but the years asked are not out of reach."))
             sen_score = 0.6
         elif diff >= pol.seniority_fail_steps:
             constraints.append(ConstraintResult(key="seniority", label="Seniority", status="fail",
@@ -460,7 +479,7 @@ def assess(
                                 score=pref_score if pref_score is not None and not partial_method else pol.unknown_component,
                                 detail=f"{len(matched_p)}/{len(req.preferred_skills)} nice-to-haves" if req.preferred_skills else "None listed"))
 
-    must = [m for m in req.must_have_skills]
+    must = [m for m in req.must_have_skills if not _is_basic(m, req.skill_links)]
     if must and not partial_method:
         must_partial = [m for m in must if any(m == n for n, _ in partial_r)]
         # An AI-judged "related" link (Docker for Kubernetes) softens the score, but it does not meet a skill the
@@ -471,7 +490,9 @@ def assess(
         # A short must-have list is what the employer really insists on: any gap rules the job out. A long one is usually
         # the whole tool list marked "mandatory" by the job reader — a missing item there is a gap to show (it already
         # lowers the score), and only most of the list missing rules the job out.
-        hard = bool(must_missing) and (len(must) <= 3 or (len(must_missing) >= 2 and len(must_missing) / len(must) >= 0.5))
+        # In a long list only skills with no link at all count against; related experience is a gap to show.
+        gap_size = len(must_missing) - len(guessed)
+        hard = bool(must_missing) and (len(must) <= 3 or (len(must_missing) >= 2 and gap_size / len(must) >= 0.5))
         if must_missing and not hard:
             constraints.append(ConstraintResult(key="must_have", label="Mandatory skills", status="warn",
                                                 detail=f"Mandatory: {', '.join(must_missing)} — not found in your profile; "
@@ -528,6 +549,10 @@ def assess(
     elif status == "stale":
         constraints.append(ConstraintResult(key="active", label="Job is open", status="warn",
                                             detail="Posting looks old — it may be filled."))
+    elif early and job.posted_at and (now - job.posted_at).days > pol.early_stale_after_days:
+        constraints.append(ConstraintResult(key="active", label="Job is open", status="warn",
+                                            detail=f"Posted {(now - job.posted_at).days} days ago — entry-level openings "
+                                                   "are usually filled by then."))
     elif status == "active":
         constraints.append(ConstraintResult(key="active", label="Job is open", status="pass",
                                             detail="Confirmed live at the source."))
@@ -584,7 +609,10 @@ def assess(
                                             detail="Be careful: " + "; ".join(f.detail for f in scam.flags if f.severity == "high")[:240]))
 
     if job.employment_type and snapshot.employment_types and job.employment_type not in snapshot.employment_types:
-        constraints.append(ConstraintResult(key="employment_type", label="Employment type", status="warn", hard=False,
+        # Someone already working full-time who does not accept internships gets none; a fresher is only told.
+        ruled_out = job.employment_type == "internship" and years >= pol.no_internship_from_years
+        constraints.append(ConstraintResult(key="employment_type", label="Employment type", hard=ruled_out,
+                                            status="fail" if ruled_out else "warn",
                                             detail=f"{job.employment_type.replace('_', ' ')} — you prefer {', '.join(t.replace('_', ' ') for t in snapshot.employment_types)}."))
 
     # --- Score -------------------------------------------------------------
@@ -609,6 +637,28 @@ def assess(
     # "Strong" needs the job's skills actually read; a posting the AI couldn't analyse tops out at "good".
     if "skills_required" in unknown and req.method != "llm" and score >= pol.strong_at:
         score = pol.strong_at - 1
+    # Early career: "good" is a claim that this person can get the job, so it needs evidence that the level is theirs and
+    # that they have at least half of what is asked. Without it the job stays a stretch that says what is not known.
+    doubt = ""
+    if early and not fails and score >= pol.good_at:
+        if req.experience_min is None:
+            if not 0 <= js.rank <= Seniority.JUNIOR.rank:
+                doubt = "Years of experience not stated and the level is unclear — check before you apply"
+        elif exp.band not in ("reachable", "direct"):
+            doubt = f"Asks for more years than you have ({exp.candidate_label}) — a stretch even though the work matches"
+        if not doubt and not partial_method and req_score is not None and req_score < 0.5:
+            doubt = f"Only {len(matched_r)} of {len(req.required_skills)} required skills shown in your profile"
+        if doubt:
+            score = pol.good_at - 1
+            gaps.insert(0, doubt)
+    if early and not fails and exp.band == "stretch" and pol.stretch_at <= score < pol.good_at and not doubt:
+        # short on years AND only a partial match: nothing left that would make someone overlook the years
+        doubt = "Asks for more years than you have, and the rest is only a partial match"
+        gaps.insert(0, doubt)
+        score = pol.stretch_at - 1
+    if not fails and not partial_method and req_score is not None and req_score < pol.stretch_min_skills and score >= pol.stretch_at:
+        gaps.insert(0, f"Most of what it asks for is not in your profile (shown: {len(matched_r)} of {len(req.required_skills)} required skills)")
+        score = pol.stretch_at - 1
     if fails:
         # Scale into [0, cap] so incompatible jobs stay ordered by how close they were.
         score = score * pol.hard_fail_score_cap / 100

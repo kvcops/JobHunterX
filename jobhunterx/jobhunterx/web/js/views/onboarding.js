@@ -24,7 +24,7 @@ const COPY = {
   upload: [html`Let's get to <span class="serif">know</span> you`, 'Upload your resume once. JobHunterX reads it into a profile it uses for every search, score and document — and never invents anything.'],
   review: [html`Here's how we <span class="serif">see</span> you`, 'Experience is computed from your dates — internships are counted separately — and every skill is checked against what you actually wrote.'],
   prefs: [html`Where do you want to <span class="serif">go</span>?`, 'Add every title and city you would consider. These are hard rules: roles outside them are filtered out, not ranked high by keyword luck.'],
-  pay: [html`Pay & <span class="serif">availability</span>`, 'Used to filter roles below your minimum and to fill application forms. Stays on your machine.'],
+  pay: [html`Pay & <span class="serif">availability</span>`, 'Used to filter roles below your minimum and to fill application forms.'],
   launch: [html`Check, then <span class="serif">search</span>`, 'This is exactly what your first search will look for. Something wrong? Press Edit on that part, or click any step on the left.'],
 };
 const uniq = (xs) => [...new Map(xs.filter(Boolean).map((x) => [String(x).trim().toLowerCase(), String(x).trim()])).values()].filter(Boolean);
@@ -74,7 +74,7 @@ function UploadStep() {
       onChange=${(e) => { pick(e.currentTarget.files); e.currentTarget.value = ''; }} />
     ${up.status === 'error' ? html`<${ErrorBox} message=${up.error} onRetry=${() => input.current.click()} />` : null}
     <ul class="ob-promises">
-      <li><${Icon} name="shield" size=${16} /> Stays on your machine</li>
+      <li><${Icon} name="shield" size=${16} /> Read only by this app and the AI models it uses</li>
       <li><${Icon} name="check" size=${16} /> Nothing invented</li>
       <li><${Icon} name="refresh" size=${16} /> Editable any time</li>
     </ul>

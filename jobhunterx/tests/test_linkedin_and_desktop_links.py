@@ -52,9 +52,9 @@ def test_saved_linkedin_jobs_leave_discovery_views_but_stay_in_saved():
         ok = job(id="ok", apply_url="https://jobs.lever.co/acme/1")
         await storage.save_job(ok, assess(s, ok, role_fit=FIT), None)
         assert await storage.set_saved("li", True)
-        listed, counts = await jobs_svc.list_jobs("all", None)
+        listed, about = await jobs_svc.list_jobs("all", None)
         saved, _ = await jobs_svc.list_jobs("saved", None)
-        return [j["id"] for j in listed], counts, [j["id"] for j in saved]
+        return [j["id"] for j in listed], about["counts"], [j["id"] for j in saved]
     ids, counts, saved = _run(go())
     assert ids == ["ok"] and counts["all"] == 1
     assert saved == ["li"]                    # your own saved / applied jobs are never hidden

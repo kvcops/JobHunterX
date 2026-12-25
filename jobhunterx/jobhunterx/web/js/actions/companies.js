@@ -81,12 +81,18 @@ function upsertMonitor(m) {
 function monitorBusy(id, on) {
   setSlice('monitors', (s) => ({ ...s, busy: { ...s.busy, [id]: on } }));
 }
+let monitorSeq = 0;
+/** A profile switch: answers still on the way for the previous profile's companies are dropped. */
+export function forgetCompanyRequests() { watchSeq++; monitorSeq++; }
 export async function loadMonitors() {
+  const seq = ++monitorSeq;
   setSlice('monitors', (s) => ({ ...s, status: s.items.length ? 'refreshing' : 'loading', error: null }));
   try {
     const res = await api.monitors();
+    if (seq !== monitorSeq) return;
     setSlice('monitors', { status: 'ready', items: res.monitors || [] });
   } catch (err) {
+    if (seq !== monitorSeq) return;
     setSlice('monitors', { status: 'error', error: errorText(err) });
   }
 }

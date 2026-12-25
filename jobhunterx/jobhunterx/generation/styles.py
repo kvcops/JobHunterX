@@ -20,7 +20,7 @@ DEFAULT_STYLE = "classic"
 # rule / rule_w: the line under each section title · hdr: the line under the header block (None = no line)
 # caps: section titles in capitals · align: header alignment
 STYLES: dict[str, dict[str, Any]] = {
-    "classic": {"label": "Classic", "description": "The original: black headings with a thin rule, name left, contact right.",
+    "classic": {"label": "Classic", "description": "The original: black headings with a thin rule, everything left-aligned.",
                 "font": "Helvetica", "name": "#111827", "ink": "#111827", "text": "#1f2937", "muted": "#4b5563", "accent": "#111827",
                 "link": "#1d4ed8", "rule": "#111827", "rule_w": "1px", "hdr": None, "hdr_w": "0", "caps": False, "align": "left"},
     "professional": {"label": "Professional", "description": "Navy name and capitals, centred header with a fine rule.",

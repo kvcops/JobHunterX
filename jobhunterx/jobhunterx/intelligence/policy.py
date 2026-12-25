@@ -53,12 +53,18 @@ class Policy(BaseModel):
     strong_at: int = 75
     good_at: int = 60
     stretch_at: int = 45
+    # Below this share of the required skills a job is a weak match, however well its title, place and years fit.
+    stretch_min_skills: float = 0.3
+    # Years of full-time work from which an internship is ruled out when the profile does not accept internships.
+    no_internship_from_years: float = 1.0
     # Salary below the candidate minimum by more than this ratio is a hard fail.
     salary_fail_ratio: float = 0.7
     # Notice period difference (days) beyond which it is a hard fail.
     notice_fail_extra_days: int = 30
     # Postings older than this are considered stale when no deadline is given.
     stale_after_days: int = 60
+    # Same, for early-career candidates: entry-level openings fill fastest, a month later the shortlist is made.
+    early_stale_after_days: int = 30
     # TF-IDF cosine at which responsibility overlap counts as full.
     responsibility_full_at: float = 0.25
     # Neutral component value when the information is unknown (shown, but left out of the average).

@@ -35,6 +35,7 @@ from jobhunterx.domain.candidate import (
     norm_term,
 )
 from jobhunterx.domain.common import Seniority
+from jobhunterx.intelligence import places as places_ai
 from jobhunterx.intelligence.llm_structured import call_structured, fence
 from jobhunterx.intelligence.policy import get_policy
 from jobhunterx.intelligence.text import any_term_in_text, merged_years, parse_month, term_in_text
@@ -43,7 +44,7 @@ log = get_logger("candidate")
 
 # v3: core facts and per-skill aliases in parallel calls. v2: level / education / places first and required (a cut-off answer is retried instead of silently becoming
 # "Unknown"), shorter skill lists, cached by the data actually sent (salary answers no longer trigger a new call).
-VERSION = "candidate-v5"   # v5: explicit level rules, injection-safe prompt. v4: skills must be the candidate's own (no invented names, no alias-only proof)
+VERSION = "candidate-v6"   # v6: other names of the cities always filled in. v5: explicit level rules, injection-safe prompt. v4: skills must be the candidate's own (no invented names, no alias-only proof)
 
 
 class _SkillOut(BaseModel):
@@ -346,6 +347,11 @@ async def build_snapshot(profile: CandidateProfile, use_llm: bool = True) -> Can
     places = [PlaceRef(**pl.model_dump()) for pl in u.locations if pl.city or pl.country]
     if not places:                       # the AI left them out: the person's own cities are still known
         places = [PlaceRef(city=c) for c in (prefs.locations or ([profile.location.split(",")[0].strip()] if profile.location else [])) if c]
+    known = {norm_term(x) for p in places for x in [p.city, *p.aliases] if x}
+    places += [PlaceRef(city=c, country=u.home_country or prefs.home_country) for c in prefs.locations     # a city the AI skipped
+               if norm_term(c) not in known and not places_ai.region_of(c)]
+    if use_llm:
+        places = await places_ai.with_names(places)
     snap = CandidateSnapshot(
         profile_hash=profile.content_hash(),
         total_years=total if source == "dates" else years,

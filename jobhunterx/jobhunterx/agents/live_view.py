@@ -31,22 +31,30 @@ _scout_clients: set[Any] = set()
 _scout_latest: Optional[str] = None
 _scout_owner: Optional[str] = None
 _viewer: dict[Any, dict] = {}                    # websocket -> who opened it (prod mode)
-_panel: tuple[int, int] = (0, 0)                 # size of the live-view area in the app (CSS px)
+_panel: dict[str, tuple[int, int]] = {}          # owner -> size of their live-view area in the app (CSS px)
+_queued: set[tuple[str, str]] = set()            # (channel, owner) pictures waiting to be sent
+_send_locks: dict[tuple[str, str], asyncio.Lock] = {}
+SEND_TIMEOUT = 5.0                               # a viewer that takes longer for one picture is dropped (it reconnects)
 
 VIEWPORT_WIDTH = 1280                        # desktop layout for every site; the height follows the panel's shape
 
 
+def _me() -> str:
+    from jobhunterx.config import auth_ctx
+    user = auth_ctx.current()
+    return user.id if user else ""
+
+
 def set_panel(w: Any, h: Any) -> bool:
-    """Remember the live-view area's size. True when the shape changed enough to resize the browser."""
-    global _panel
+    """Remember this user's live-view area size. True when the shape changed enough to resize the browser."""
     try:
         w, h = int(w), int(h)
     except (TypeError, ValueError):
         return False
     if w < 200 or h < 200:
         return False
-    old = _panel
-    _panel = (w, h)
+    old = _panel.get(_me(), (0, 0))
+    _panel[_me()] = (w, h)
     if not old[0]:
         return True
     return abs(old[1] / old[0] - h / w) > 0.04
@@ -58,7 +66,7 @@ def viewport_size() -> tuple[int, int]:
     The width stays a desktop width (sites switch to mobile layouts below ~1024px) but is kept
     close to the panel's width, so text in the live view is shown as large as possible.
     """
-    w, h = _panel
+    w, h = _panel.get(_me(), (0, 0))
     if not w:
         return VIEWPORT_WIDTH, 900
     width = max(1024, min(VIEWPORT_WIDTH, round(w * 1.25)))
@@ -84,19 +92,21 @@ def bind_main_loop(loop: asyncio.AbstractEventLoop) -> None:
     _main_loop = loop
 
 
-def _on_main(coro) -> None:
-    """Run a coroutine on the server loop from any thread."""
+_tasks: set[asyncio.Task] = set()               # the loop itself only holds weak references to running tasks
+
+
+def _keep(task: asyncio.Task) -> None:
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+def _on_main(coro) -> bool:
+    """Run a coroutine on the server loop from any thread. False when there is no server loop (it was dropped)."""
     if _main_loop is None or _main_loop.is_closed():
         coro.close()
-        return
-    try:
-        running = asyncio.get_running_loop()
-    except RuntimeError:
-        running = None
-    if running is _main_loop:
-        _main_loop.create_task(coro)
-    else:
-        asyncio.run_coroutine_threadsafe(coro, _main_loop)
+        return False
+    _main_loop.call_soon_threadsafe(lambda: _keep(_main_loop.create_task(coro)))     # keeps this caller's login context
+    return True
 
 
 def broadcast_event(event: dict) -> None:
@@ -145,38 +155,57 @@ def publish_frame(data_b64: str, metadata: dict, channel: str = "apply", owner: 
     if channel == "scout":
         _scout_latest = json.dumps({"type": "frame", "data": data_b64, "w": metadata.get("deviceWidth"),
                                     "h": metadata.get("deviceHeight")})
-        if _scout_clients:
-            _on_main(_send_to(_scout_clients, _scout_latest, _scout_owner))
+        _push(channel, "")
         return
     meta = _frame_meta.setdefault(_key(owner), {})
     meta.update({k: metadata.get(k) for k in ("deviceWidth", "deviceHeight") if metadata.get(k)})
-    msg = json.dumps({"type": "frame", "data": data_b64, "w": meta.get("deviceWidth"), "h": meta.get("deviceHeight")})
-    _latest[_key(owner)] = msg
-    if _clients:
-        _on_main(_send_to(_clients, msg, owner))
+    _latest[_key(owner)] = json.dumps({"type": "frame", "data": data_b64, "w": meta.get("deviceWidth"), "h": meta.get("deviceHeight")})
+    _push(channel, _key(owner))
 
 
 def clear_frame(channel: str = "apply", owner: Optional[str] = None) -> None:
     global _scout_latest
-    idle = json.dumps({"type": "idle"})
     if channel == "scout":
         _scout_latest = None
-        if _scout_clients:
-            _on_main(_send_to(_scout_clients, idle, _scout_owner))
+        _push(channel, "")
         return
     _latest.pop(_key(owner), None)
-    if _clients:
-        _on_main(_send_to(_clients, idle, owner))
+    _push(channel, _key(owner))
+
+
+def _push(channel: str, owner: str) -> None:
+    """Send the newest picture. At most one send runs and one waits per picture, so a slow viewer makes the view skip
+    frames instead of piling them up in memory."""
+    key = (channel, owner)
+    if not (_scout_clients if channel == "scout" else _clients) or key in _queued:
+        return
+    _queued.add(key)
+    if not _on_main(_pump(key)):
+        _queued.discard(key)
+
+
+async def _pump(key: tuple[str, str]) -> None:
+    channel, owner = key
+    async with _send_locks.setdefault(key, asyncio.Lock()):
+        _queued.discard(key)                   # before reading: a frame that arrives from here on queues its own send
+        idle = json.dumps({"type": "idle"})
+        if channel == "scout":
+            await _send_to(_scout_clients, _scout_latest or idle, _scout_owner)
+        else:
+            await _send_to(_clients, _latest.get(owner) or idle, owner or None)
 
 
 async def _send_to(clients: set[Any], msg: str, owner: Optional[str]) -> None:
-    for ws in list(clients):
-        if not _allowed(ws, owner):
-            continue
+    async def one(ws: Any) -> None:
         try:
-            await ws.send_text(msg)
+            await asyncio.wait_for(ws.send_text(msg), SEND_TIMEOUT)
         except Exception:
             clients.discard(ws)
+            try:
+                await asyncio.wait_for(ws.close(), 1)      # the page's socket reconnects by itself
+            except Exception:
+                pass
+    await asyncio.gather(*(one(ws) for ws in list(clients) if _allowed(ws, owner)))
 
 
 async def add_client(ws: Any, channel: str = "apply", meta: Optional[dict] = None) -> None:
@@ -201,9 +230,7 @@ def remove_client(ws: Any, channel: str = "apply") -> None:
 
 def frame_size() -> tuple[float, float]:
     """Size of the signed-in user's own browser picture (for mapping clicks)."""
-    from jobhunterx.config import auth_ctx
-    user = auth_ctx.current()
-    meta = _frame_meta.get(_key(user.id if user else None), {})
+    meta = _frame_meta.get(_me(), {})
     return float(meta.get("deviceWidth") or 1280), float(meta.get("deviceHeight") or 800)
 
 
@@ -220,7 +247,7 @@ class Screencast:
         self.owner = owner                     # the login user whose browser this is (prod mode)
         self.sid: Optional[str] = None
         self._task: Optional[asyncio.Task] = None
-        self._registered = False
+        self._client: Any = None               # the CDP connection our frame listener is on
 
     def _on_frame(self, event: dict, session_id: Optional[str] = None) -> None:
         if self.sid and session_id and session_id != self.sid:
@@ -229,10 +256,12 @@ class Screencast:
             publish_frame(event["data"], event.get("metadata") or {}, self.channel, self.owner)
         finally:
             client = self.session.cdp_client
-            asyncio.ensure_future(self._ack(client, event.get("sessionId"), session_id))
+            _keep(asyncio.ensure_future(self._ack(client, event.get("sessionId"), session_id)))
 
     @staticmethod
     async def _ack(client: Any, frame_session: Any, session_id: Optional[str]) -> None:
+        # Chrome sends the next frame only after this answer: about 12 a second while someone watches, 1 otherwise
+        await asyncio.sleep(0.08 if _clients else 1.0)
         try:
             await client.send.Page.screencastFrameAck(params={"sessionId": frame_session}, session_id=session_id)
         except Exception:
@@ -242,9 +271,9 @@ class Screencast:
         while True:
             try:
                 if getattr(self.session, "_cdp_client_root", None) is not None:
-                    if not self._registered:
-                        self.session.cdp_client.register.Page.screencastFrame(self._on_frame)
-                        self._registered = True
+                    if self._client is not self.session.cdp_client:      # first time, or browser-use reconnected
+                        self._client, self.sid = self.session.cdp_client, None
+                        self._client.register.Page.screencastFrame(self._on_frame)
                     cdp = await self.session.get_or_create_cdp_session(focus=False)
                     if cdp.session_id != self.sid:
                         if self.sid:

@@ -176,7 +176,10 @@ Keys are saved with `POST /api/settings` (written to `jobhunterx/.env`). Placeho
 
 ```ts
 type WatchStatus = { interval_hours: number; enabled: boolean; checking: boolean;
-                     last: { status, at, run_id?, new_fits?, new_jobs?, companies? } | null };
+                     last: { status, at, run_id?, new_fits?, new_jobs?, companies?, drop?: Drop | null } | null };
+// new entry-level openings a check looked at (early-career profiles); also on the search run as `drop`
+type Drop = { cities: string[]; index_updated: string | null; seen; new; read; fit; stretch; weak; rejected; waiting;
+  reasons: { key; label; count }[]; note: string };
 type WatchCompany = { name; aliases; website; cities; category; what_they_do; ai_work; size; stage; careers_url;
   ats: { kind; token; verified; open_jobs; india_jobs }; hires_early_career: "yes"|"some"|"rare"|"unknown";
   early_career_evidence; role_titles_seen; reviews: { ambitionbox; ambitionbox_reviews; glassdoor; glassdoor_reviews; summary };
@@ -192,7 +195,7 @@ The watcher runs every `WATCH_INTERVAL_HOURS` (default 4, `0` = off) while the a
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/jobs?view=&run_id=&q=&work_mode=&min_score=&sort=&limit=` | – | `{ jobs: JobSummary[], counts: ViewCounts }` |
+| GET | `/api/jobs?view=&run_id=&q=&city=&posted_days=&experience=&job_type=&work_mode=&min_score=&unstated=&sort=&limit=&offset=` | – | `{ jobs: JobSummary[], counts, totals: ViewCounts, unstated: number, cities: string[], city_forms: string[], has_more: boolean }` |
 | GET | `/api/jobs/{id}` | – | `{ job: JobDetail }` |
 | PUT | `/api/jobs/{id}/saved` | – | `{ job: JobSummary }` (idempotent) |
 | DELETE | `/api/jobs/{id}/saved` | – | `{ job: JobSummary }` (idempotent) |
@@ -205,12 +208,23 @@ The watcher runs every `WATCH_INTERVAL_HOURS` (default 4, `0` = off) while the a
 
 `view`: `recommended` (default; verdict strong/good/stretch, not closed),
 `fresh` (recommended and first seen in the last 48 hours — new watchlist roles land here),
-`all`, `rejected` (verdict incompatible or closed/invalid), `saved`, `applied`
-(tracking_status in applied/interviewing/offer).
-`sort`: `chance` (default; 60 % fit + 40 % reach) | `score` (fit) | `reach` (least crowded first) | `recent`.
+`all` (every job worth a look: fits or not scored yet, open and not too old, plus every job you saved or track),
+`rejected` (shown as "Not a fit": verdict incompatible, closed/invalid, or posted too long ago; nothing is deleted),
+`saved`, `applied` (tracking_status in applied/interviewing/offer), `tracked` (saved, or any tracking_status but `new`;
+the Tracker page), `safety_net` (see below). A job you marked rejected or archived leaves the discovery views and stays
+in `tracked`. A saved job that does not fit is in both `all` (last) and `rejected`.
+
+Filters: `q` (every word must be in the title, company or place), `city` (also matches the other spellings the profile
+gives that place), `posted_days` (by posting date), `experience=within` (leaves out jobs whose years the matcher failed;
+a posting that states no years stays), `job_type` = `full_time` | `internship` | `contract`, `work_mode`, `min_score`.
+A posting that does not state a filtered detail is left out and counted in `unstated`; `unstated=true` lets it in.
+`counts` are per view with the filters, `totals` per view without them, so a view hides `totals - counts` jobs.
+`cities` are the profile's places, then those in this view. The web app applies the same rules to streamed jobs in
+`web/js/state/domain.js`: change both together.
+`sort`: `chance` (default; 60 % fit + 40 % reach) | `score` (fit) | `reach` (least crowded first) | `recent` (posting date, or first seen when undated).
 
 ```ts
-type ViewCounts = { recommended: number; fresh: number; all: number; rejected: number; saved: number; applied: number };
+type ViewCounts = { recommended: number; fresh: number; all: number; rejected: number; saved: number; applied: number; tracked: number; safety_net: number };
 
 type TrackingStatus = "new"|"saved"|"preparing"|"applied"|"interviewing"|"offer"|"rejected"|"archived";
 
@@ -243,6 +257,7 @@ type MatchSummary = {
   required_matched: number; required_total: number;
   missing_required: string[];      // first few
   experience: { required_min: number|null; required_max: number|null; candidate_years: number; fit: "under"|"within"|"over"|"unknown"; gap_years: number };
+  years_out_of_reach: boolean;   // JobSummary only: the matcher failed the job on the years asked
   rejected_reasons: string[];
 };
 
@@ -301,7 +316,7 @@ concurrent generation for the same `(job_id, kind)` with 409.
 |---|---|---|---|
 | POST | `/api/jobs/{id}/documents` | `{ kind: "resume"\|"cover_letter" }` | `{ document: DocumentDetail }` |
 | POST | `/api/documents/cv` | `{ focus?: string }` | `{ document: DocumentDetail }` |
-| POST | `/api/documents/custom` | `{ jd_text?: string (≤ 20000), url?: string, title?: string, company?: string, layout?: "single"\|"two_column", style?: string }` | `{ document: DocumentDetail }` — a one-page resume tailored to a job the user brings (pasted description and/or a link; LinkedIn links are refused — paste their text). `job_id` is null; `target` = `{ title, company, url, keywords, matched }` (the job's named skills and which ones the resume shows). Bad or unreadable input `422`. Rate limited (12 / 5 min). |
+| POST | `/api/documents/custom` | `{ jd_text?: string (≤ 20000), url?: string, title?: string, company?: string, layout?: "single"\|"two_column", style?: string }` | `{ document: DocumentDetail }` — a one-page resume tailored to a job the user brings (pasted description and/or a link; LinkedIn links are refused — paste their text). `job_id` is null; `target` = `{ title, company, url }`; where the job's named skills stand is in `provenance.coverage`. Bad or unreadable input `422`. Rate limited (12 / 5 min). |
 | GET | `/api/documents?job_id=&kind=` | – | `{ documents: DocumentSummary[] }` |
 | GET | `/api/documents/{id}` | – | `{ document: DocumentDetail }` |
 | PATCH | `/api/documents/{id}` | `{ content: ResumeContent \| CoverLetterContent }` | `{ document: DocumentDetail }` |
@@ -413,7 +428,7 @@ type WsMessage = {
 * `apply.session` — `data: { session: ApplySession }` every time an auto-apply session changes (status, kit, a step).
 * `profile.upload` — `data: { upload: { id, status, stage: "received"|"extracting"|"understanding"|"done"|"failed", error } }`.
 * `watch.status` — `data: WatchStatus` when a watchlist check starts.
-* `watch.done` — `data: { status, at, run_id, new_fits, new_jobs, companies, status_info: WatchStatus }` when it ends.
+* `watch.done` — `data: { status, at, run_id, new_fits, new_jobs, companies, drop, status_info: WatchStatus }` when it ends.
 * `browser` — `data` is a browser-agent event `{ agent, event_type, job_id, message }`; only `hitl_request` is sent now.
 
 `/ws/browser`: the live view of the agent's browser. Server → client: `{type:"frame", data:<base64 jpeg>, w, h}` and
@@ -488,6 +503,11 @@ Every jobs, documents and search-run query is scoped to the active profile.
 
 * `linkedin`, `github`, `portfolio` — the main profile links.
 * `links: Link[]` — other personal pages (blog, coding or research profiles…), shown in the document header.
+* `projects[].bullets: string[]` — the project as fact-checked bullets (empty in older documents: `description` is shown).
+* `section_order: string[]` — order of the page's sections, set by career stage; empty = the older fixed order.
+* `provenance.coverage[]: { name, required, status: "page" | "profile" | "missing", forms, near }` — each skill the job names:
+  on the page, in the profile but not on the page, or not in the profile (`near` = the closest thing the profile has).
+* `fit.max_bullets_per_project` — set when the one-page fitter hid project bullets.
 * `projects[].links: Link[]` — every link of a project (code, live demo, paper…); `projects[].url` is the main one.
 * `item_links: {section: "certification"|"achievement"|"competition", item, label, url}[]` — a link for one entry
   (e.g. a credential page), `item` being that entry's exact text.
@@ -507,7 +527,7 @@ Generated documents expose `header.links[]`, `projects[].links[]` and `item_link
   `event` (`reply` · `screen` · `interview` · `offer` · `rejected`). Applying creates an outcome record (channel guessed
   from the source, posting age, experience band, track, tailored resume yes/no); job summaries return it as `outcome`.
 * `GET /api/outcomes` → `{overall, by_channel, with_person, direct_only, interviews_from_unlocked_jobs, diagnosis[],
-  targets, channels, events}`; each block has `applied, replies, interviews, offers, response_rate, interviews_per_10`.
+  base_rate, channels, events}`; each block has `applied, replies, interviews, offers, response_rate, interviews_per_10`.
 * Connector kits include `referral: {job_url, job_id, blurb, proof_link, proof_label}`.
 * Setting `fresher_floor_track` (tunable, default true).
 * `GET /api/funding?refresh=bool` → `{enabled, events: [{company, amount, date, headline, url, source, openings,

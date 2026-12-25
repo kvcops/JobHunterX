@@ -25,6 +25,16 @@ import { officeApi } from './api.js';
 
 export async function createWorld(container, { dark = false, reducedMotion = false, onSay = () => {}, onSelect = () => {}, talk = null } = {}) {
   const office = { container, dark, reducedMotion, onSay, onSelect, talk };   // what the build stages share: parts, helpers and live state
+  try { return await build(office); } catch (err) {
+    // the page falls back to the simple desks: give the graphics context back
+    office.disposed = true;
+    if (office.ro) office.ro.disconnect();
+    if (office.renderer) { office.renderer.dispose(); office.renderer.forceContextLoss(); office.renderer.domElement.remove(); }
+    throw err;
+  }
+}
+
+async function build(office) {
   buildScene(office);
   buildBuilding(office);
   buildStations(office);

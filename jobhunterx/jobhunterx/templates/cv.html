@@ -1,42 +1,57 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>{% include "_base.css.j2" %}
-{% if s.id == 'classic' %}.section-title { font-size: {{ font_size_section }}; border-bottom: 2px solid #1e3a8a; color: #1e3a8a; margin-bottom: 5px; }{% endif %}
-.section { margin-top: {{ margin_section | default('10px') }}; }
+{# A CV is the complete record: roomier than the resume, one entry per block, employer on its own line. #}
+{% if s.id == 'classic' %}.section-title { border-bottom: 1.5px solid #1e3a8a; color: #1e3a8a; }{% endif %}
 </style></head>
 <body>
 {% set c = doc %}
-<div class="name" style="text-align:{{ s.align }}">{{ c.header.name }}</div>
-{% if c.headline %}<div class="headline" style="text-align:{{ s.align }}">{{ c.headline }}</div>{% endif %}
-<div class="contact" style="text-align:{{ s.align }}">{{ [c.header.email, c.header.phone, c.header.location] | select | join(' · ') }}
-{% if c.header.links %}<br>{% for l in c.header.links %}<a href="{{ l.url }}">{{ l.text or l.label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}{% endif %}</div>
-{% if s.hdr %}<div class="hdr-rule">&nbsp;</div>{% endif %}
-{% if c.summary %}<div class="section"><div class="section-title">{{ "Profile"|cap(s) }}</div><div>{{ c.summary|rich }}</div></div>{% endif %}
-{% if c.experience %}<div class="section"><div class="section-title">{{ "Professional Experience"|cap(s) }}</div>
-{% for e in c.experience %}
-<table><tr><td class="row-title">{{ e.role|rich }}</td><td class="right">{{ e.start }}{% if e.start or e.end %} – {% endif %}{{ e.end }}</td></tr>
-<tr><td class="row-sub">{{ e.company }}{% if e.location %}, {{ e.location }}{% endif %}</td><td></td></tr></table>
-{% if e.bullets %}<ul>{% for b in e.bullets %}<li>{{ b|rich }}</li>{% endfor %}</ul>{% endif %}
-{% endfor %}</div>{% endif %}
-{% if c.projects %}<div class="section"><div class="section-title">{{ "Projects"|cap(s) }}</div>
-{% for p in c.projects %}
-<table><tr><td class="row-title">{{ p.title|rich }}</td>
-{% if p.links %}<td class="right links">{% for l in p.links %}<a href="{{ l.url }}">{{ l.text or l.label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</td>{% endif %}</tr></table>
-{% if p.description %}<div class="proj-desc">{{ p.description|rich }}</div>{% else %}<div class="proj-gap">&nbsp;</div>{% endif %}
-{% if p.technologies %}<div class="row-sub">Technologies: {{ p.technologies | join(', ') }}</div>{% endif %}
-{% if p.url and not p.links %}<div class="row-sub"><a href="{{ p.url }}">{{ p.url }}</a></div>{% endif %}
-<div style="height:4px"></div>
-{% endfor %}</div>{% endif %}
-{% if c.education %}<div class="section"><div class="section-title">{{ "Education"|cap(s) }}</div>
-{% for e in c.education %}
-<table><tr><td class="row-title">{{ e.degree }}</td><td class="right">{{ e.start }}{% if e.start and e.end %} – {% endif %}{{ e.end }}</td></tr>
-<tr><td class="row-sub">{{ e.institution }}{% if e.university %} ({{ e.university }}){% endif %}{% if e.grade %} · {{ e.grade }}{% endif %}</td><td></td></tr></table>
-{% if e.details %}<div>{{ e.details }}</div>{% endif %}
-{% endfor %}</div>{% endif %}
-{% if c.skills %}<div class="section"><div class="section-title">{{ "Technical Skills"|cap(s) }}</div>
-<table class="skills">{% for g in c.skills %}<tr><td class="skill-cat">{{ g.category }}</td><td>{{ g["items"] | join(', ') }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% set il = c.item_links or {} %}
-{% if c.certifications %}<div class="section"><div class="section-title">{{ "Certifications"|cap(s) }}</div><ul>{% for x in c.certifications %}<li>{{ x|rich }}{% for l in il.get(x, []) %} · <a href="{{ l.url }}">{{ l.text or l.label }}</a>{% endfor %}</li>{% endfor %}</ul></div>{% endif %}
-{% if c.achievements %}<div class="section"><div class="section-title">{{ "Achievements & Awards"|cap(s) }}</div><ul>{% for x in c.achievements %}<li>{{ x|rich }}{% for l in il.get(x, []) %} · <a href="{{ l.url }}">{{ l.text or l.label }}</a>{% endfor %}</li>{% endfor %}</ul></div>{% endif %}
-{% if c.competitions %}<div class="section"><div class="section-title">{{ "Competitions & Hackathons"|cap(s) }}</div><ul>{% for x in c.competitions %}<li>{{ x|rich }}{% for l in il.get(x, []) %} · <a href="{{ l.url }}">{{ l.text or l.label }}</a>{% endfor %}</li>{% endfor %}</ul></div>{% endif %}
-{% if c.languages %}<div class="section"><div class="section-title">{{ "Languages"|cap(s) }}</div><div>{{ c.languages | join(', ') }}</div></div>{% endif %}
+
+{% macro links(ls) %}{% for l in ls %}<a href="{{ l.url }}">{{ l.text or l.label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}{% endmacro %}
+
+{% macro row(right, rw) %}<table class="row"><tr><td width="{{ 100 - rw if right|trim else 100 }}%">{{ caller() }}</td>
+{% if right|trim %}<td class="right" width="{{ rw }}%">{{ right }}</td>{% endif %}</tr></table>{% endmacro %}
+
+{% macro dates(a, b) %}{{ a }}{% if a and b %} – {% endif %}{{ b }}{% endmacro %}
+
+{% macro bullets(items, cls='') %}<ul{% if cls %} class="{{ cls }}"{% endif %}>{% for b in items %}<li{% if loop.last %} class="last"{% endif %}>{{ b|rich }}{% for l in il.get(b, []) %} · <a href="{{ l.url }}">{{ l.text or l.label }}</a>{% endfor %}</li>{% endfor %}</ul>{% endmacro %}
+
+{% macro section(title) %}<div class="section"><div class="section-title">{{ title|cap(s) }}</div>{{ caller() }}</div>{% endmacro %}
+
+{% macro summary() %}{% if c.summary %}{% call section("Profile") %}<div>{{ c.summary|rich }}</div>{% endcall %}{% endif %}{% endmacro %}
+
+{% macro experience() %}{% if c.experience %}{% call section("Professional Experience") %}
+{% for e in c.experience %}
+{% call row(dates(e.start, e.end), 24) %}<span class="row-title">{{ e.role|rich }}</span>{% if e.company or e.location %}<br><span class="row-sub">{{ [e.company, e.location] | select | join(', ') }}</span>{% endif %}{% endcall %}
+{% if e.bullets %}{{ bullets(e.bullets) }}{% endif %}
+{% endfor %}{% endcall %}{% endif %}{% endmacro %}
+
+{% macro projects() %}{% if c.projects %}{% call section("Projects") %}
+{% for p in c.projects %}
+{% call row(links(p.links) if p.links else '', 30) %}<span class="row-title">{{ p.title|rich }}</span>{% if p.technologies %}<br><span class="row-sub">Technologies: {{ p.technologies | join(', ') }}</span>{% endif %}
+{% if p.url and not p.links %}<br><span class="row-sub"><a href="{{ p.url }}">{{ p.url }}</a></span>{% endif %}{% endcall %}
+{% if p.bullets %}{{ bullets(p.bullets, 'proj-list') }}{% elif p.description %}<div class="proj-desc">{{ p.description|rich }}</div>{% else %}<div class="proj-gap">&nbsp;</div>{% endif %}
+{% endfor %}{% endcall %}{% endif %}{% endmacro %}
+
+{% macro education() %}{% if c.education %}{% call section("Education") %}
+{% for e in c.education %}
+{% call row(dates(e.start, e.end), 24) %}<span class="row-title">{{ e.degree|rich }}</span><br><span class="row-sub">{{ e.institution }}{% if e.university %} ({{ e.university }}){% endif %}{% if e.grade %} · {{ e.grade }}{% endif %}</span>{% endcall %}
+{% if e.details %}<div>{{ e.details|rich }}</div>{% endif %}
+{% endfor %}{% endcall %}{% endif %}{% endmacro %}
+
+{% macro skills() %}{% if c.skills %}{% call section("Technical Skills") %}
+<div class="skill-lines">{% for g in c.skills %}<b>{{ g.category|rich }}:</b> {{ g["items"] | map("rich") | join(', ') }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endcall %}{% endif %}{% endmacro %}
+
+{% macro listed(key, title) %}{% if c[key] %}{% call section(title) %}{{ bullets(c[key]) }}{% endcall %}{% endif %}{% endmacro %}
+
+<div class="name" style="text-align:{{ s.align }}">{{ c.header.name }}</div>
+{% if c.headline %}<div class="headline" style="text-align:{{ s.align }}">{{ c.headline|rich }}</div>{% endif %}
+<div class="contact" style="text-align:{{ s.align }}">{{ [c.header.email, c.header.phone, c.header.location] | select | join(' · ') }}
+{% if c.header.links %}<br>{{ links(c.header.links) }}{% endif %}</div>
+{% if s.hdr %}<div class="hdr-rule">&nbsp;</div>{% endif %}
+
+{% set blocks = {'summary': summary, 'skills': skills, 'experience': experience, 'projects': projects, 'education': education} %}
+{% for k in order %}{{ blocks[k]() }}{% endfor %}
+{{ listed('certifications', 'Certifications') }}{{ listed('achievements', 'Achievements & Awards') }}{{ listed('competitions', 'Competitions & Hackathons') }}
+{% if c.languages %}{% call section("Languages") %}<div>{{ c.languages | join(', ') }}</div>{% endcall %}{% endif %}
 </body></html>

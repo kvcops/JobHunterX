@@ -65,7 +65,7 @@ def test_status_flags():
     assert job_apis.status(s) == {"adzuna": True, "hackernews": False, "yc": False, "reddit": False, "founders": False}
     assert job_apis.status(SimpleNamespace(adzuna_api_key=None, enable_hn_source=False))["adzuna"] is False
     on = job_apis.status(SimpleNamespace(adzuna_api_key=None, enable_hn_source=False))       # keyless community sources default on
-    assert on["yc"] and on["reddit"] and on["founders"]
+    assert on["reddit"] and on["founders"] and not on["yc"]      # YC's terms forbid automated collection
 
 
 def test_discover_merges_and_survives_failures(monkeypatch):

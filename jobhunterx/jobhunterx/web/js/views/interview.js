@@ -4,13 +4,6 @@ import { html, useEffect, useState } from '../lib/preact.js';
 import { growthApi, jobIdFromHash } from '../lib/api_growth.js';
 import { Button, Badge, PageHead, EmptyState, ErrorBox, Notice, Skeleton, Icon } from '../components/ui.js';
 
-/** For the job detail page: opens interview prep for this job. */
-export function InterviewPrepButton({ jobId }) {
-  if (!jobId) return null;
-  return html`<a class="btn btn-sm gr-prep-btn" href=${`#/interview/${encodeURIComponent(jobId)}`}>
-    <span class="btn-label">Prepare for the interview</span></a>`;
-}
-
 const SCORE_TONE = { 1: 'danger', 2: 'danger', 3: 'warning', 4: 'info', 5: 'success' };
 
 function FormatCard({ f }) {

@@ -39,7 +39,9 @@ export function insertAt(obj, listPath, index, value) {
 export function removeAt(obj, listPath, index) {
   const list = [...(getPath(obj, listPath) || [])];
   list.splice(index, 1);
-  return setPath(obj, listPath, list);
+  const next = setPath(obj, listPath, list);
+  // a project without bullets prints its description: taking the last bullet away must not bring that text back
+  return !list.length && /^projects\.\d+\.bullets$/.test(listPath) ? setPath(next, listPath.replace(/bullets$/, 'description'), '') : next;
 }
 
 // Credential links are stored per item text (item_links): renaming the item must carry its links along.
@@ -255,13 +257,21 @@ function RemoveBtn({ ed, listPath, index, what }) {
     onClick=${() => ed.remove(listPath, index)}><${Icon} name="x" size=${12} /></button>` : null;
 }
 
+/** A description as bullets: one per sentence. */
+const sentences = (s) => String(s || '').trim().replace(/[.!?]+$/, '').split(/[.!?]\s+/);
 const joinList = (v) => (v || []).join(', ');
 const splitList = (s) => s.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+
+const SECTIONS = ['summary', 'skills', 'experience', 'projects', 'education'];      // the order of older documents
+const CV_TITLES = { summary: 'Profile', skills: 'Technical Skills', experience: 'Professional Experience', achievements: 'Achievements & Awards', competitions: 'Competitions & Hackathons' };
 
 /** The resume / CV page. `fit` (from the server) marks what the one-page PDF leaves out. */
 export function ResumePaper({ ed, style = 'classic', fit = {}, kind = 'resume' }) {
   const c = ed.value;
-  const two = c.layout === 'two_column';
+  const cv = kind === 'cv';
+  const two = !cv && c.layout === 'two_column';          // the CV template has one column
+  const order = c.section_order && c.section_order.length ? c.section_order : SECTIONS;
+  const h = (key, title) => (cv && CV_TITLES[key]) || title;
   const il = c.item_links || {};
   const f = kind === 'resume' ? fit : {};
   const E = (p, o = {}) => html`<${Editable} ed=${ed} path=${p} ...${o} />`;
@@ -274,9 +284,9 @@ export function ResumePaper({ ed, style = 'classic', fit = {}, kind = 'resume' }
       ${(c.header.links || []).length || ed.editing ? html`<br /><span class="paper-links"><${Links} ed=${ed} base="header.links" links=${c.header.links} /></span>` : null}</div>
   </header>`;
 
-  const summary = (ed.editing || c.summary) ? html`<section class=${f.hide_summary ? 'fit-cut' : ''}><h3>Summary</h3>${E('summary', { tag: 'p', ph: 'A 2-3 sentence summary for this job', block: true })}</section>` : null;
+  const summary = (ed.editing || c.summary) ? html`<section class=${f.hide_summary ? 'fit-cut' : ''}><h3>${h('summary', 'Summary')}</h3>${E('summary', { tag: 'p', ph: 'A 2-3 sentence summary for this job', block: true })}</section>` : null;
 
-  const skills = (c.skills.length || ed.editing) ? html`<section><h3>Skills</h3>
+  const skills = (c.skills.length || ed.editing) ? html`<section><h3>${h('skills', 'Skills')}</h3>
     ${c.skills.map((g, i) => html`<p class=${`paper-skill ed-row ${cut(i, LIMIT(f, 'max_skill_groups'))}`} key=${i}>
       ${!ed.editing && c.skills.length === 1 && /^(skills|other)$/i.test(g.category) ? null : html`<strong>${E(`skills.${i}.category`, { ph: 'Category' })}:</strong> `}${E(`skills.${i}.items`, { ph: 'skill, skill, skill', format: joinList, parse: splitList })}
       <${RemoveBtn} ed=${ed} listPath="skills" index=${i} what="skill group" /></p>`)}
@@ -286,10 +296,12 @@ export function ResumePaper({ ed, style = 'classic', fit = {}, kind = 'resume' }
   const bullets = (base, list, max) => html`<ul>${(list || []).map((b, j) => html`<li class=${cut(j, max)} key=${j}>${E(`${base}.${j}`, {
     ph: 'What you did and what came of it', block: true, list: { path: base, index: j } })}</li>`)}</ul>`;
 
-  const experience = (c.experience.length || ed.editing) ? html`<section><h3>Experience</h3>
+  const experience = (c.experience.length || ed.editing) ? html`<section><h3>${h('experience', 'Experience')}</h3>
     ${c.experience.map((e, i) => html`<div class=${`paper-item ed-row ${cut(i, LIMIT(f, 'max_experience'))}`} key=${i}>
-      <div class="row space"><strong>${E(`experience.${i}.role`, { ph: 'Role' })}${ed.editing || e.company ? html` — ${E(`experience.${i}.company`, { ph: 'Company' })}` : ''}</strong>
-        <span class="muted small">${E(`experience.${i}.start`, { ph: 'Start' })}${ed.editing || e.start || e.end ? ' – ' : ''}${E(`experience.${i}.end`, { ph: 'End' })}</span></div>
+      <div class="row space"><span><strong>${E(`experience.${i}.role`, { ph: 'Role' })}${!cv && (ed.editing || e.company) ? html` - ${E(`experience.${i}.company`, { ph: 'Company' })}` : ''}</strong>
+          ${cv ? html`<br /><span class="muted small">${E(`experience.${i}.company`, { ph: 'Company' })}${ed.editing || (e.company && e.location) ? ', ' : ''}${E(`experience.${i}.location`, { ph: 'Place' })}</span>`
+            : ed.editing || e.location ? html`<span class="muted small"> · ${E(`experience.${i}.location`, { ph: 'Place' })}</span>` : null}</span>
+        <span class="muted small nowrap">${E(`experience.${i}.start`, { ph: 'Start' })}${ed.editing || (e.start && e.end) ? ' - ' : ''}${E(`experience.${i}.end`, { ph: 'End' })}</span></div>
       ${bullets(`experience.${i}.bullets`, e.bullets, LIMIT(f, 'max_bullets_per_exp'))}
       ${ed.editing && !e.bullets.length ? html`<${AddRow} ed=${ed} label="Bullet" onAdd=${() => ed.insert(`experience.${i}.bullets`, 0, '')} />` : null}
       <${RemoveBtn} ed=${ed} listPath="experience" index=${i} what="role" /></div>`)}
@@ -299,24 +311,30 @@ export function ResumePaper({ ed, style = 'classic', fit = {}, kind = 'resume' }
   const projects = (c.projects.length || ed.editing) ? html`<section class=${LIMIT(f, 'max_projects') === 0 ? 'fit-cut' : ''}><h3>Projects</h3>
     ${c.projects.map((p, i) => html`<div class=${`paper-item ed-row ${cut(i, LIMIT(f, 'max_projects'))}`} key=${i}>
       <div class="row space"><span><strong>${E(`projects.${i}.title`, { ph: 'Project name' })}</strong>
-        ${ed.editing || p.technologies.length ? html` <span class="muted small">· ${E(`projects.${i}.technologies`, { ph: 'tech, tech', format: joinList, parse: splitList })}</span>` : null}</span>
+        ${ed.editing || p.technologies.length ? html`${cv ? html`<br />` : ' '}<span class="muted small">${cv ? 'Technologies: ' : '· '}${E(`projects.${i}.technologies`, { ph: 'tech, tech', format: joinList, parse: splitList })}</span>` : null}</span>
         <span class="paper-links"><${Links} ed=${ed} base=${`projects.${i}.links`} links=${p.links && p.links.length ? p.links : (p.url && !ed.editing ? [{ url: p.url, label: 'Link' }] : [])} /></span></div>
-      ${E(`projects.${i}.description`, { tag: 'p', ph: 'What it does, how you built it, the result', block: true })}
+      ${p.bullets && p.bullets.length ? bullets(`projects.${i}.bullets`, p.bullets, LIMIT(f, 'max_bullets_per_project'))
+        : html`${E(`projects.${i}.description`, { tag: 'p', cls: 'paper-desc', ph: 'What it does, how you built it, the result', block: true })}
+          <${AddRow} ed=${ed} label="Write as bullets" onAdd=${() => ed.commit(`projects.${i}.bullets`, sentences(p.description))} />`}
       <${RemoveBtn} ed=${ed} listPath="projects" index=${i} what="project" /></div>`)}
-    <${AddRow} ed=${ed} label="Project" onAdd=${() => ed.insert('projects', c.projects.length, { title: '', description: '', technologies: [], url: '', links: [] }, `projects.${c.projects.length}.title`)} />
+    <${AddRow} ed=${ed} label="Project" onAdd=${() => ed.insert('projects', c.projects.length, { title: '', description: '', bullets: [''], technologies: [], url: '', links: [] }, `projects.${c.projects.length}.title`)} />
   </section>` : null;
 
   const education = (c.education.length || ed.editing) ? html`<section><h3>Education</h3>
     ${c.education.map((e, i) => html`<div class=${`paper-edu paper-item ed-row ${cut(i, LIMIT(f, 'max_education'))}`} key=${i}>
-      <div class="row space"><span><strong>${E(`education.${i}.degree`, { ph: 'Degree' })}</strong>${ed.editing || e.institution ? html` — ${E(`education.${i}.institution`, { ph: 'Institution' })}` : ''}
+      <div class="row space"><span><strong>${E(`education.${i}.degree`, { ph: 'Degree' })}</strong>${cv ? html`<br />` : ed.editing || e.institution ? ' - ' : ''}${ed.editing || e.institution ? html`${E(`education.${i}.institution`, { ph: 'Institution' })}` : ''}
+        ${ed.editing || e.university ? html`<span class="muted small"> (${E(`education.${i}.university`, { ph: 'University' })})</span>` : ''}
         ${ed.editing || e.grade ? html`<span class="muted small"> · ${E(`education.${i}.grade`, { ph: 'Grade' })}</span>` : ''}</span>
-        ${ed.editing || e.start || e.end ? html`<span class="muted small nowrap">${E(`education.${i}.start`, { ph: 'Start year' })}${e.start && e.end || ed.editing ? ' – ' : ''}${E(`education.${i}.end`, { ph: 'End year' })}</span>` : null}</div>
+        ${ed.editing || e.start || e.end ? html`<span class="muted small nowrap">${E(`education.${i}.start`, { ph: 'Start year' })}${e.start && e.end || ed.editing ? ' - ' : ''}${E(`education.${i}.end`, { ph: 'End year' })}</span>` : null}</div>
+      ${cv && (ed.editing || e.details) ? E(`education.${i}.details`, { tag: 'p', ph: 'Coursework, thesis, honours', block: true }) : null}
       <${RemoveBtn} ed=${ed} listPath="education" index=${i} what="education entry" /></div>`)}
     <${AddRow} ed=${ed} label="Education" onAdd=${() => ed.insert('education', c.education.length, { degree: '', institution: '', university: '', start: '', end: '', grade: '', details: '' }, `education.${c.education.length}.degree`)} />
   </section>` : null;
 
+  // short lists run on one line in the PDF (they stay a list here, so Enter still adds the next one)
+  const oneLine = (k) => k === 'languages' || (!cv && (k === 'competitions' || (k === 'certifications' && !two)));
   const listSection = (k, title, maxKey) => (c[k] && c[k].length) || (ed.editing && k !== 'competitions')
-    ? html`<section class=${LIMIT(f, maxKey) === 0 ? 'fit-cut' : ''}><h3>${title}</h3><ul>${(c[k] || []).map((x, i) => html`<li class=${cut(i, LIMIT(f, maxKey))} key=${i}>
+    ? html`<section class=${LIMIT(f, maxKey) === 0 ? 'fit-cut' : ''}><h3>${h(k, title)}</h3><ul class=${oneLine(k) ? 'one-line' : ''}>${(c[k] || []).map((x, i) => html`<li class=${cut(i, LIMIT(f, maxKey))} key=${i}>
         ${E(`${k}.${i}`, { ph: title.replace(/s$/, ''), block: true, list: { path: k, index: i } })}
         ${il[x] && !ed.editing ? html` · <span class="paper-links">${il[x].map((l) => (safeLink(l.url) ? html`<a href=${safeLink(l.url)} target="_blank" rel="noopener noreferrer">${l.text || l.label}</a>` : null))}</span>` : null}</li>`)}</ul>
       ${ed.editing && !(c[k] || []).length ? html`<${AddRow} ed=${ed} label=${title.replace(/s$/, '')} onAdd=${() => ed.insert(k, 0, '')} />` : null}</section>`
@@ -327,11 +345,12 @@ export function ResumePaper({ ed, style = 'classic', fit = {}, kind = 'resume' }
   const languages = listSection('languages', 'Languages', 'max_extras');
   const competitions = listSection('competitions', 'Competitions', 'max_extras');
 
-  return html`<article class=${`paper ${ed.editing ? 'is-editing' : ''}`} data-style=${style} data-layout=${two ? 'two_column' : 'single'}>
+  const blocks = { summary, skills, experience, projects, education };
+  return html`<article class=${`paper ${ed.editing ? 'is-editing' : ''}`} data-style=${style} data-kind=${kind} data-layout=${two ? 'two_column' : 'single'}>
     ${head}
     ${two ? html`<div class="paper-cols"><div class="paper-side">${skills}${education}${certs}${languages}${competitions}</div>
-        <div class="paper-main">${summary}${experience}${projects}${achievements}</div></div>`
-      : html`${summary}${skills}${experience}${projects}${education}${certs}${achievements}${competitions}${languages}`}
+        <div class="paper-main">${order.filter((k) => k !== 'skills' && k !== 'education').map((k) => blocks[k])}${achievements}</div></div>`
+      : html`${order.map((k) => blocks[k])}${certs}${achievements}${competitions}${languages}`}
   </article>`;
 }
 
@@ -355,6 +374,7 @@ export function fitSummary(c, fit) {
   n(Math.max(0, exp.length - lim('max_experience')), 'role', 'roles');
   n(exp.slice(0, lim('max_experience')).reduce((a, e) => a + Math.max(0, (e.bullets || []).length - lim('max_bullets_per_exp')), 0), 'bullet', 'bullets');
   n(Math.max(0, (c.projects || []).length - lim('max_projects')), 'project', 'projects');
+  n((c.projects || []).slice(0, lim('max_projects')).reduce((a, p) => a + Math.max(0, (p.bullets || []).length - lim('max_bullets_per_project')), 0), 'project bullet', 'project bullets');
   n(Math.max(0, (c.achievements || []).length - lim('max_achievements')), 'achievement', 'achievements');
   n(Math.max(0, (c.certifications || []).length - lim('max_certs')), 'certification', 'certifications');
   n(Math.max(0, (c.education || []).length - lim('max_education')), 'education entry', 'education entries');

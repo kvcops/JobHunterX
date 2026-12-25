@@ -8,7 +8,7 @@ export const STAGE_LABELS = {
 
 export const VERDICTS = ['strong', 'good', 'stretch', 'weak', 'incompatible'];
 export const VERDICT_LABEL = {
-  strong: 'Strong match', good: 'Good match', stretch: 'Stretch', weak: 'Weak match', incompatible: 'Incompatible',
+  strong: 'Strong match', good: 'Good match', stretch: 'Stretch', weak: 'Weak match', incompatible: 'Not a fit',
 };
 
 export const VALIDATION_LABEL = {
@@ -34,7 +34,7 @@ export const CHECK_STATUS_TONE = {
 
 // Reach: chance a person actually reads the application (separate from fit).
 export const REACH_LABEL = { high: 'Good chance to be seen', medium: 'Some chance to be seen', low: 'Crowded — low chance' };
-export const REACH_SHORT = { high: 'Seen: high', medium: 'Seen: medium', low: 'Seen: low' };
+export const REACH_SHORT = { high: 'Likely to be seen', medium: 'May be seen', low: 'Crowded' };
 export const REACH_TONE = { high: 'success', medium: 'info', low: 'danger' };
 export const COMPANY_VERDICT_LABEL = { strong: 'Strong company to watch', good: 'Good company', caution: 'Caution', avoid: 'Avoid' };
 export const COMPANY_VERDICT_TONE = { strong: 'success', good: 'info', caution: 'warning', avoid: 'danger' };
@@ -160,6 +160,11 @@ export function fmtMoney(n, currency) {
 export function fmtSalary(s) {
   if (!s) return '';
   if (s.min === null && s.max === null) return s.raw || '';
+  // Indian yearly pay is talked about in lakhs: "₹6–12 LPA"
+  if (s.currency === 'INR' && s.period === 'year' && Math.min(s.min ?? s.max, s.max ?? s.min) >= 1e5) {
+    const [lo, hi] = [s.min, s.max].map((v) => (v == null ? '' : fmtNum(v / 1e5, 1)));
+    return lo ? `₹${hi && lo !== hi ? `${lo}–${hi}` : lo} LPA` : `Up to ₹${hi} LPA`;
+  }
   const lo = s.min !== null && s.min !== undefined ? fmtMoney(s.min, s.currency) : '';
   const hi = s.max !== null && s.max !== undefined ? fmtMoney(s.max, s.currency) : '';
   const range = lo && hi ? `${lo} – ${hi}` : lo || hi;
@@ -192,8 +197,6 @@ export function experienceText(exp) {
     default: return 'Experience fit unknown';
   }
 }
-
-export const EXPERIENCE_TONE = { within: 'success', under: 'warning', over: 'info', unknown: 'unknown' };
 
 export function scoreTone(score) {
   if (score === null || score === undefined) return 'unknown';

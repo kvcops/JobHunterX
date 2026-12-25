@@ -9,7 +9,7 @@ Candidate: ~1.5 years professional AI/ML experience in Hyderabad.
   E  AI Engineer, mandatory Kubernetes (absent)          → incompatible (mandatory skill)
   +  duplicate of A on a job board (JSON-LD)             → merged into A
   +  dead link (404)                                     → dropped
-  +  ML Engineer posted 200 days ago                     → flagged stale
+  +  ML Engineer posted 200 days ago                     → dropped before scoring (too old)
 """
 
 import asyncio
@@ -83,9 +83,7 @@ def test_dedupe_dead_links_and_staleness(world):
     assert len(a.sources) == 2 and a.primary_source.first_party   # job-board copy merged into ATS posting
     assert r.data["counts"]["duplicates"] >= 1
     assert not any("dead.example" in k for k in jobs)              # 404 lead never becomes a job
-    stale, m = jobs["106"]
-    assert stale.validation.status == "stale"
-    assert any(x.key == "active" and x.status == "warn" for x in m.hard_constraints)
+    assert "106" not in jobs                                       # 200 days old: never takes a result slot
 
 
 def test_validation_is_honest(world):

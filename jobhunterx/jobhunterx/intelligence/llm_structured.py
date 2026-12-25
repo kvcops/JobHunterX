@@ -49,9 +49,9 @@ _cache = None
 def _get_cache():
     global _cache
     if _cache is None:
-        from diskcache import Cache
+        from jobhunterx.config import capacity
         from jobhunterx.config.settings import get_settings
-        _cache = Cache(str(get_settings().cache_full_path / "structured"))
+        _cache = capacity.disk_cache(get_settings().cache_full_path / "structured")
     return _cache
 
 

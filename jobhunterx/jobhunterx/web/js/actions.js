@@ -22,6 +22,7 @@ export { loadProfile, uploadResume, saveProfile, loadPeople } from './actions/pr
 export { startSearch, cancelSearch } from './actions/search.js';
 export {
   setList,
+  clearFilters,
   loadList,
   loadMoreList,
   loadDetail,

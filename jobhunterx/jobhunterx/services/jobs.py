@@ -12,33 +12,59 @@ from jobhunterx.domain.match import MatchAssessment
 from jobhunterx.intelligence import job as job_ai
 from jobhunterx.intelligence import account_wall, domain_age, skill_links
 from jobhunterx.intelligence.matching import assess, build_idf, candidate_evidence, candidate_work_text
+from jobhunterx.intelligence.policy import get_policy
 
 _MAIN = "COALESCE(json_extract(match_json, '$.track'), 'main') != 'floor'"   # safety-net jobs have their own view
 # Jobs saved before LinkedIn postings were left out stay in Saved / Applied, but no longer appear in the discovery views.
 _NO_LINKEDIN = ("COALESCE(json_extract(posting_json, '$.apply_url'), '') NOT LIKE '%linkedin.com/%' "
                 "AND COALESCE(json_extract(posting_json, '$.apply_url'), '') NOT LIKE '%lnkd.in/%'")
+# Too old to recommend, judged on the day you look (a job found fresh goes stale in the list). Undated: age since found.
+# Only early-career matches carry a candidate_label, and their limit is shorter. Old jobs move to "rejected"; saved and
+# applied ones also stay in "all".
+_CURRENT = ("COALESCE(julianday('now') - julianday(COALESCE(json_extract(posting_json, '$.posted_at'), created_at)), 0) <= "
+            "CASE WHEN COALESCE(json_extract(match_json, '$.experience.candidate_label'), '') != '' "
+            f"THEN {get_policy().early_stale_after_days} ELSE {get_policy().stale_after_days} END")
+_OPEN = "COALESCE(validation_status,'') NOT IN ('closed','invalid')"
+_ACTIVE = "COALESCE(tracking_status,'new') NOT IN ('rejected','archived')"      # finished with: kept in Saved and the tracker
+_FITS = f"verdict IN ('strong','good','stretch') AND {_OPEN} AND {_ACTIVE} AND {_NO_LINKEDIN} AND {_CURRENT}"
+_WORTH = f"(COALESCE(verdict,'') != 'incompatible' AND {_OPEN} AND {_CURRENT})"  # not scored yet counts: nothing says no
+_YOURS = "(saved_at IS NOT NULL OR COALESCE(tracking_status,'new') != 'new')"
 VIEWS = {
-    "recommended": "verdict IN ('strong','good','stretch') AND COALESCE(validation_status,'') NOT IN ('closed','invalid') "
-                   f"AND {_MAIN} AND {_NO_LINKEDIN}",
-    "all": _NO_LINKEDIN,
-    "rejected": f"(verdict = 'incompatible' OR validation_status IN ('closed','invalid')) AND {_NO_LINKEDIN}",
+    "recommended": f"{_FITS} AND {_MAIN}",
+    "all": f"{_NO_LINKEDIN} AND {_ACTIVE} AND ({_WORTH} OR {_YOURS})",
+    "rejected": f"{_NO_LINKEDIN} AND NOT {_WORTH}",          # not a fit, closed, or too old
     "saved": "saved_at IS NOT NULL",
     "applied": "tracking_status IN ('applied','interviewing','offer')",
+    "tracked": _YOURS,                                       # the tracker page: an applied job stays after its star is removed
     # first seen in the last 48 hours and worth a look — new watchlist postings land here
-    "fresh": "created_at >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-2 days') AND verdict IN ('strong','good','stretch') "
-             f"AND COALESCE(validation_status,'') NOT IN ('closed','invalid') AND {_MAIN} AND {_NO_LINKEDIN}",
+    "fresh": f"created_at >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-2 days') AND {_FITS} AND {_MAIN}",
     # early career: large IT-services fresher programmes (national tests, off-campus drives), kept apart from the main list
-    "safety_net": "json_extract(match_json, '$.track') = 'floor' AND verdict != 'incompatible' "
-                  f"AND COALESCE(validation_status,'') NOT IN ('closed','invalid') AND {_NO_LINKEDIN}",
+    "safety_net": f"json_extract(match_json, '$.track') = 'floor' AND {_WORTH} AND {_ACTIVE} AND {_NO_LINKEDIN}",
 }
 
+_SINCE = "COALESCE(julianday(COALESCE(json_extract(posting_json, '$.posted_at'), created_at)), 0) DESC"      # newest posting
 SORTS = {
     # fit decides if you should apply; reach decides if anyone will read it — "chance" weighs both
-    "chance": "(COALESCE(fit_score, 0) * 0.6 + COALESCE(reach_score, 50) * 0.4) DESC, updated_at DESC",
-    "score": "COALESCE(fit_score, -1) DESC, updated_at DESC",
-    "reach": "COALESCE(reach_score, -1) DESC, COALESCE(fit_score, -1) DESC",
-    "recent": "updated_at DESC",
+    "chance": "(COALESCE(fit_score, 0) * 0.6 + COALESCE(reach_score, 50) * 0.4) DESC, " + _SINCE,
+    "score": "COALESCE(fit_score, -1) DESC, " + _SINCE,
+    "reach": "COALESCE(reach_score, 50) DESC, COALESCE(fit_score, -1) DESC, " + _SINCE,
+    "recent": _SINCE,
 }
+
+# Postings use several spellings of these words ("full_time", "FULL-TIME", "INTERN"). A posting read as intern level is an
+# internship even when the job board calls its hours "full time". Mirrored in web/js/state/domain.js (jobType).
+_ETYPE = "LOWER(COALESCE(json_extract(posting_json, '$.employment_type'), ''))"
+_INTERN = f"({_ETYPE} LIKE '%intern%' OR COALESCE(json_extract(posting_json, '$.seniority'), '') = 'intern')"
+_CONTRACT = f"({_ETYPE} LIKE '%contract%' OR {_ETYPE} LIKE '%temporary%')"
+JOB_TYPES = {
+    "internship": _INTERN,
+    "contract": f"({_CONTRACT} AND NOT {_INTERN})",
+    "full_time": f"({_ETYPE} LIKE '%full%' AND NOT {_INTERN})",
+}
+_PLACE = "(COALESCE(location,'') || ' ' || COALESCE(json_extract(posting_json, '$.locations'), ''))"
+# The matcher's own verdict on the years asked, so it follows its bands; a posting that states no years is not out of reach.
+_IN_REACH = ("NOT EXISTS (SELECT 1 FROM json_each(COALESCE(match_json, '{}'), '$.hard_constraints') c "
+             "WHERE json_extract(c.value, '$.key') = 'experience' AND json_extract(c.value, '$.status') = 'fail')")
 
 
 def _iso(dt) -> Optional[str]:
@@ -82,6 +108,7 @@ def _summary(p: JobPosting, m: Optional[MatchAssessment], row: dict, current_has
             "missing_required": m.missing_required[:4],
             "experience": m.experience.model_dump(mode="json"),
             "rejected_reasons": m.rejected_reasons,
+            "years_out_of_reach": _years_out_of_reach(m),
             "track": m.track,
             "scam": m.scam.model_dump(mode="json") if m.scam else None,
         } if m else None,
@@ -97,6 +124,10 @@ def _summary(p: JobPosting, m: Optional[MatchAssessment], row: dict, current_has
         "outcome": _outcome(row),
         "next_action": _next_action(p, m, row),
     }
+
+
+def _years_out_of_reach(m: MatchAssessment) -> bool:
+    return any(c.key == "experience" and c.status == "fail" for c in m.hard_constraints)
 
 
 def _next_action(p: JobPosting, m: Optional[MatchAssessment], row: dict) -> Optional[dict]:
@@ -117,32 +148,88 @@ def _outcome(row: dict) -> Optional[dict]:
         return None
 
 
+def city_forms(city: str, places: list) -> list[str]:
+    """Every spelling of a city worth looking for: for one of the person's own places, the names the profile gives it."""
+    want = city.strip().lower()
+    for p in places:
+        forms = [f.strip().lower() for f in [p.city, *p.aliases] if f and f.strip()]
+        if want in forms:
+            return forms
+    return [want] if want else []
+
+
+def _like(text: str) -> str:
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 async def list_jobs(view: str, current_hash: Optional[str], *, run_id: str = "", q: str = "", work_mode: str = "",
-                    min_score: int = 0, sort: str = "score", limit: int = 200,
+                    min_score: int = 0, city: str = "", posted_days: int = 0, experience: str = "", job_type: str = "",
+                    unstated: bool = False, places: Optional[list] = None, sort: str = "score", limit: int = 200,
                     offset: int = 0) -> tuple[list[dict], dict]:
-    # Filters shared by the list and the tab counts, so a tab's number always matches what it shows.
-    filters, params = [], []
+    """One page of a view. The second value: `counts` per view with the filters, `totals` per view without them,
+    `unstated` = how many more this view would show if postings that do not state a filtered detail were let through,
+    `cities` found in this view and `city_forms`, the spellings the city filter used."""
+    scope, scope_params = "", ()
     if run_id:
         # membership, not the latest run_id: a job an older search found stays in that search's list
-        filters.append("id IN (SELECT job_id FROM job_runs WHERE run_id = ?)")
-        params.append(run_id)
-    if q:
-        filters.append("(role LIKE ? OR company LIKE ? OR location LIKE ?)")
-        params += [f"%{q}%"] * 3
+        scope, scope_params = "id IN (SELECT job_id FROM job_runs WHERE run_id = ?)", (run_id,)
+
+    strict, params = [], []                 # what the person typed or chose, always applied
+    for word in q.split():
+        strict.append("(COALESCE(role,'') || ' ' || COALESCE(company,'') || ' ' || " + _PLACE + ") LIKE ? ESCAPE '\\'")
+        params.append(_like(word))
+    if experience == "within":
+        strict.append(_IN_REACH)
+    details: list[tuple[str, str, tuple]] = []        # (condition, "the posting does not say", params of the condition)
     if min_score:
-        filters.append("COALESCE(fit_score, 0) >= ?")
-        params.append(int(min_score))
+        details.append(("COALESCE(fit_score, 0) >= ?", "fit_score IS NULL", (int(min_score),)))
     if work_mode:
-        filters.append("json_extract(posting_json, '$.work_mode') = ?")
-        params.append(work_mode)
+        mode = "COALESCE(json_extract(posting_json, '$.work_mode'), 'unknown')"
+        details.append((f"{mode} = ?", f"{mode} = 'unknown'", (work_mode,)))
+    if job_type:
+        details.append((JOB_TYPES[job_type], f"({_ETYPE} IN ('', 'unknown') AND NOT {_INTERN})", ()))
+    if posted_days:
+        posted = "julianday(json_extract(posting_json, '$.posted_at'))"
+        details.append((f"COALESCE(julianday('now') - {posted} <= ?, 0)", f"{posted} IS NULL", (posted_days,)))
+    forms = city_forms(city, places or [])
+    if forms:
+        details.append(("(" + " OR ".join(f"{_PLACE} LIKE ? ESCAPE '\\'" for _ in forms) + ")",
+                        f"REPLACE({_PLACE}, '[]', '') = ' '", tuple(_like(f) for f in forms)))
+
+    def where(loose: bool) -> tuple[str, tuple]:
+        parts = [scope] if scope else []
+        parts += strict + [f"({c} OR {u})" if loose else c for c, u, _ in details]
+        return " AND ".join(parts), (*scope_params, *params, *(x for _, _, ps in details for x in ps))
+
+    filters, filter_params = where(unstated)
     base = VIEWS.get(view, VIEWS["recommended"])
-    clauses = ([f"({base})"] if base else []) + filters
     order = SORTS.get(sort, SORTS["score"])
-    rows = await storage.list_rows(" AND ".join(clauses), tuple(params), order=order, limit=limit, offset=offset)
+    if view == "all":                       # a saved job that is not a fit never sits above ones that are, whatever the sort
+        order = f"COALESCE(verdict = 'incompatible', 0), {order}"
+    rows = await storage.list_rows(f"({base})" + (f" AND {filters}" if filters else ""), filter_params, order=order,
+                                   limit=limit, offset=offset)
     docs = await storage.latest_document_ids([r["id"] for r in rows])
     items = [summary(r, current_hash, docs.get(r["id"])) for r in rows]
-    counts = await storage.count_many(VIEWS, " AND ".join(filters), tuple(params))
-    return items, counts
+    counts = await storage.count_many(VIEWS, filters, filter_params)
+    filtered = bool(strict or details)
+    totals = await storage.count_many(VIEWS, scope, scope_params) if filtered else counts
+    more = 0
+    if details and not unstated:
+        loose = await storage.count_many({view: base}, *where(True))
+        more = loose[view] - counts[view]
+    return items, {"counts": counts, "totals": totals, "unstated": more, "city_forms": forms,
+                   "cities": await _cities(f"({base})" + (f" AND {scope}" if scope else ""), scope_params, places or [])}
+
+
+async def _cities(where: str, params: tuple, places: list) -> list[str]:
+    """Cities to filter by: the person's own places first, then the ones found in this view, most jobs first."""
+    out = [p.city for p in places if p.city]
+    known = {f for c in out for f in city_forms(c, places)}
+    for name in await storage.job_cities(where, params):
+        if name.lower() not in known:
+            known.add(name.lower())
+            out.append(name)
+    return out[:40]
 
 
 async def detail(job_id: str, current_hash: Optional[str]) -> Optional[dict]:

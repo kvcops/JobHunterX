@@ -8,8 +8,8 @@ import { fmtNum } from '../../lib/format.js';
 
 // ---------------------------------------------------------------------------- settings
 const LLM_META = {
-  google: { name: 'Google AI Studio', field: 'google_api_key', hint: 'Gemini 3.5 Flash Lite — fast, the first choice for every task', url: 'aistudio.google.com' },
-  kilo: { name: 'Kilo Gateway', field: 'kilo_api_key', hint: 'Free models with no key — Nemotron 3 Super, Nemotron 3.5 Super VL, Laguna S, Dots 3 Note · 200 requests/hour per model', url: 'kilo.ai (key optional)',
+  google: { name: 'Google AI Studio', field: 'google_api_key', hint: 'Gemini 3.5 Flash Lite — fast, the first choice for every task · the same key also runs Gemini Decision 2 for fast shortlisting, on its own free limits', url: 'aistudio.google.com' },
+  kilo: { name: 'Kilo Gateway', field: 'kilo_api_key', hint: 'Free models with no key. The list comes live from Kilo, so new models appear here by themselves. All of them share one free hourly allowance', url: 'kilo.ai (key optional)',
     free: true, note: 'Free models may use your prompts (resume text, job posts) to train. Turn off if that matters to you.' },
   llm7: { name: 'LLM7', field: null, hint: 'Free models with no key — DeepSeek V4 Pro, MiniMax M3, GLM 5.3 Flash · one call at a time, small daily allowance, used as a backup after Kilo', url: 'llm7.io (no key)',
     free: true, note: 'Its privacy terms are not published, so treat prompts as public. When its daily allowance is used up, the next model answers instead.' },
@@ -76,6 +76,7 @@ export function AiSection({ d, models }) {
           ${st && st.configured && !own ? html`<span class=${`status-dot ${st.reachable === false ? 'bad' : st.reachable ? 'good' : ''}`}
             title=${st.error || ''}>${st.reachable === false ? 'Key rejected / unreachable' : st.reachable ? `${st.models_listed} models available` : 'Not checked yet'}</span>` : null}
           ${own ? null : html`<${Toggle} on=${on} label=${`Use ${m.name}`} onChange=${(v) => setProviders({ llm: { [k]: v } })} />`}</div>
+        ${k === 'kilo' && md ? html`<p class="muted small">Free right now: ${md.all_models.filter((x) => x.provider === 'kilo').map((x) => x.name.replace(' (Kilo, free)', '')).join(', ')}</p>` : null}
         ${m.free ? html`<div class="row gap small"><${Badge} tone="success">Works without a key</${Badge}><span class="muted">${m.note}</span></div>`
           : html`<${KeyField} field=${m.field} label=${m.name} configured=${d[`${k}_configured`]} masked=${d[`${k}_key_masked`]} source=${d[`${k}_source`]} />`}
       </div>`;
@@ -91,7 +92,7 @@ function ModelChains({ md, models }) {
     ${md ? html`<div class="form-grid">${Object.entries(md.chains).map(([key, ch]) => html`<${Field} label=${ch.name}>${(id) => html`<${Select} id=${id} block label=${ch.name}
         value=${ch.selected} onChange=${(v) => setModel(key, v)}
         options=${ch.options.map((mid) => { const m = md.all_models.find((x) => x.id === mid) || { name: mid, limits: {} };
-          return [mid, `${m.name}${m.reason ? ` — ${m.reason}` : ''}`, fmtLimit(m.limits || {})]; })} />`}</${Field}>`)}</div>`
+          return [mid, `${m.name}${m.reason || m.tag ? ` — ${m.reason || m.tag}` : ''}`, fmtLimit(m.limits || {})]; })} />`}</${Field}>`)}</div>`
       : models.status === 'error' ? html`<${ErrorBox} message=${models.error} />` : html`<${Skeleton} lines=${3} />`}`;
 }
 
@@ -217,8 +218,8 @@ export function ResultsPanel() {
   const o = data.overall;
   return html`<section class="card results-panel">
     <div class="row gap wrap"><strong>Results</strong>
-      <span class="muted small">${o.applied} applied · ${pct(o.response_rate)} got a human reply · ${o.interviews_per_10 ?? '—'} interviews per 10 applications
-        · target ${pct(data.targets.response_rate)} replies</span></div>
+      <span class="muted small">${o.applied} applied · ${pct(o.response_rate)} got a human reply · ${o.interviews_per_10 ?? '—'} interviews per 10 applications</span></div>
+    <p class="muted small">${data.base_rate.note}</p>
     ${data.diagnosis.length ? html`<${Notice} tone="warning"><ul class="bullets">${data.diagnosis.map((x, i) => html`<li key=${i}>${x}</li>`)}</ul></${Notice}>` : null}
     <table class="checks"><thead><tr><th>Route</th><th>Applied</th><th>Replies</th><th>Interviews</th><th>Per 10</th></tr></thead><tbody>
       ${rows.map(([k, r]) => html`<tr key=${k}><td>${r.label}</td><td>${r.applied}</td><td>${r.replies} (${pct(r.response_rate)})</td><td>${r.interviews}</td><td>${r.interviews_per_10 ?? '—'}</td></tr>`)}

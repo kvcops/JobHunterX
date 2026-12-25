@@ -1,12 +1,13 @@
 """
 Referral CRM — the people who can put your resume in front of a human, and the asks you made.
 
-Freshers get shortlisted through people (docs/research/freshers-getting-shortlisted.md): a referral is worth four to
-ten portal applications. This keeps it simple and local:
+Someone who knows your work is the best first message (docs/research/freshers-getting-shortlisted.md); how much a referral
+raises the odds in India has not been measured. This keeps it simple and local:
 
   * contacts — name, company, how you know them (alumni / colleague / friend / recruiter / other), LinkedIn link,
     notes. Added by hand or imported from the "Connections.csv" file LinkedIn lets you download yourself
-    (Settings → Data privacy → Get a copy of your data). Nothing is scraped and no account is connected.
+    (Settings → Data privacy → Get a copy of your data; newer files reportedly leave out company, role and email, so
+    know_someone() fills in the company of an imported contact when you name them for a job). Nothing is scraped and no account is connected.
   * asks — one per (contact, job): to_ask → asked → agreed → referred, or declined / no_reply, with at most two
     follow-ups.
   * warm paths — for a job, the contacts who work at that company (names normalised; the watchlist's aliases count).
@@ -326,6 +327,15 @@ def company_keys(job: JobPosting) -> set[str]:
     return {k for k in (company_key(n) for n in names if n) if len(k) >= 2 and k != "unknown"}
 
 
+def _by_company(contacts: list[dict]) -> dict[str, list[dict]]:
+    """Contacts by the first letters of their company key: names _same_company() accepts always share them, so a large
+    import is never compared contact by contact with every job."""
+    out: dict[str, list[dict]] = {}
+    for c in contacts:
+        out.setdefault(c["company_key"][:5], []).append(c)
+    return out
+
+
 def _same_company(key: str, keys: set[str]) -> bool:
     if not key:
         return False
@@ -338,22 +348,47 @@ def _same_company(key: str, keys: set[str]) -> bool:
 _RELATION_RANK = {"colleague": 0, "alumni": 1, "friend": 2, "recruiter": 3, "other": 4}
 
 
-async def warm_paths(job: JobPosting) -> list[dict]:
-    keys = company_keys(job)
-    if not keys:
-        return []
+async def contacts_at(jobs: list[JobPosting]) -> dict[str, list[dict]]:
+    """job id → your contacts at that job's company, the closest first."""
     where, p = _scope("company_key != ''")
     async with storage._conn() as db:
         db.row_factory = aiosqlite.Row
         rows = [dict(r) for r in await (await db.execute(f"SELECT * FROM referral_contacts WHERE {where}", p)).fetchall()]
-    hits = [r for r in rows if _same_company(r["company_key"], keys)]
+    index = _by_company(rows)
+    out = {}
+    for job in jobs:
+        keys = company_keys(job)
+        hits = {c["id"]: c for k in keys for c in index.get(k[:5], []) if _same_company(c["company_key"], keys)}
+        out[job.id] = sorted(hits.values(), key=lambda r: (_RELATION_RANK.get(r["relation"], 9), r["name"].lower(), r["id"]))
+    return out
+
+
+async def warm_paths(job: JobPosting) -> list[dict]:
+    hits = (await contacts_at([job]))[job.id]
     asks = {a["contact_id"]: a for a in await list_asks(job_id=job.id)} if job.id else {}
     for h in hits:
         h["ask"] = asks.get(h["id"])
-    hits.sort(key=lambda r: (_RELATION_RANK.get(r["relation"], 9), r["name"].lower(), r["id"]))
     return hits
 
 
-async def pending_asks() -> list[dict]:
-    """Asks that need the person to do something: ones not sent yet, and waiting ones due a polite nudge."""
-    return [a for a in await list_asks() if a["status"] == "to_ask" or a["can_follow_up"]]
+def needs_you(ask: dict) -> bool:
+    """The person has to do something: send it, or give a polite nudge that is due."""
+    return ask["status"] == "to_ask" or ask["can_follow_up"]
+
+
+async def know_someone(job: JobPosting, data: dict) -> dict:
+    """"I know someone here": the contact at this job's company and an ask for the job, in one step. A contact already
+    saved under that name at this company, or with no company (LinkedIn's newer exports), is used instead of a second one."""
+    name = " ".join((data.get("name") or "").split())
+    keys = company_keys(job)
+    if not keys:
+        raise ValueError("This posting does not name its company.")
+    named = [c for c in (await list_contacts(q=name))[0] if c["name"].lower() == name.lower()] if name else []
+    hit = (next((c for c in named if _same_company(c["company_key"], keys)), None)
+           or next((c for c in named if not c["company_key"]), None))
+    if hit:
+        changes = {k: v for k, v in data.items() if v and k != "name"}
+        contact = await update_contact(hit["id"], changes if hit["company_key"] else {**changes, "company": job.company})
+    else:
+        contact = await create_contact({**data, "name": name, "company": job.company})
+    return {"contact": contact, "ask": await create_ask(contact["id"], job.id)}

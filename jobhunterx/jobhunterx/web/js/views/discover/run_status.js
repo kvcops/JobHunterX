@@ -3,10 +3,11 @@ import { html, useState, useEffect, memo } from '../../lib/preact.js';
 import { useStore } from '../../state/store.js';
 import { navigate } from '../../actions.js';
 import { ScoreRing, Tabs, Icon, CountUp, Spinner } from '../../components/ui.js';
-import { AgentWorld } from '../agentworld.js';
+import { lazyView } from '../../components/lazy.js';
 import { relTime } from '../../lib/format.js';
 
 export const ACTIVE = new Set(['queued', 'running']);
+export const AgentWorld = lazyView(() => import('../agentworld.js'), 'AgentWorld', "Agents' office", () => html`<p class="muted small" role="status">Opening the office…</p>`);
 
 // ---------------------------------------------------------------------------- run status
 const AGENT_META = [
@@ -76,11 +77,11 @@ export function RunStrip({ onOverview }) {
   return html`<button type="button" class=${`run-strip ${active ? 'is-active' : ''}`} onClick=${onOverview} aria-label="Open search overview">
     <div class="row space">
       <span class="run-strip-title">${active ? html`<span class="pulse"></span>` : html`<${Icon} name="check" size=${14} />`}
-        ${active ? html`Searching · <${CountUp} value=${pct} />%` : run.status === 'completed' ? 'Search complete' : `Search ${run.status}`}</span>
+        ${active ? html`Searching · <${CountUp} value=${pct} />%` : run.status === 'completed' ? `Last search${run.finished_at ? ` · ${relTime(run.finished_at)}` : ''}` : `Search ${run.status}`}</span>
       <span class="run-strip-counts"><strong><${CountUp} value=${run.counts.recommended} /></strong> fit · <${CountUp} value=${run.counts.scored} /> analysed</span>
     </div>
-    <div class=${`beam-bar ${active ? 'is-active' : ''}`}><div style=${{ width: `${pct}%` }}></div></div>
-    ${last ? html`<div class="run-strip-now" key=${last.id}><span class=${`k-dot k-${last.kind}`}></span><span class="run-strip-msg" title=${last.message}>${last.message}</span></div>` : null}
+    ${active ? html`<div class="beam-bar is-active"><div style=${{ width: `${pct}%` }}></div></div>` : null}
+    ${active && last ? html`<div class="run-strip-now" key=${last.id}><span class=${`k-dot k-${last.kind}`}></span><span class="run-strip-msg" title=${last.message}>${last.message}</span></div>` : null}
   </button>`;
 }
 
