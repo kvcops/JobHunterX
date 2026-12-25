@@ -125,29 +125,59 @@ def _profile_text(p: CandidateProfile) -> str:
 
 def _experience_years(p: CandidateProfile, internships: set[int], excluded: set[int]) -> tuple[float, float, list[str], list[dict]]:
     """Total (incl. internships) and professional years from dates, overlaps merged; plus a per-role breakdown."""
-    today = date.today()
-    all_iv, pro_iv, notes, rows = [], [], [], []
+    notes, rows = [], []
     for i, e in enumerate(p.experience):
         kind = "excluded" if i in excluded else "internship" if i in internships else "professional"
         row = {"role": e.role, "company": e.company, "start": e.start, "end": e.end or "Present", "kind": kind, "months": None}
         rows.append(row)
-        s = parse_month(e.start)
-        if not s:
+        if not parse_month(e.start):
             if e.start or e.end:
                 notes.append(f"Could not read dates for '{e.role} @ {e.company}' ({e.start} – {e.end}); not counted.")
             row["kind"] = "undated"
+    return *_count_years(rows), notes, rows
+
+
+def _count_years(rows: list[dict]) -> tuple[float, float]:
+    """(total, professional) years up to today; also sets each role's months."""
+    today = date.today()
+    all_iv, pro_iv = [], []
+    for row in rows:
+        s = parse_month(row["start"])
+        if row["kind"] == "undated" or not s:
             continue
-        end = parse_month(e.end)
-        if end is None:
-            end = today        # "Present", "Current", empty → ongoing
-        end = min(end, today)
+        end = min(parse_month(row["end"]) or today, today)        # "Present", "Current", empty → ongoing
         row["months"] = max(0, (end.year - s.year) * 12 + end.month - s.month + 1)
-        if i in excluded:
+        if row["kind"] == "excluded":
             continue
         all_iv.append((s, end))
-        if i not in internships:
+        if row["kind"] == "professional":
             pro_iv.append((s, end))
-    return merged_years(all_iv), merged_years(pro_iv), notes, rows
+    return merged_years(all_iv), merged_years(pro_iv)
+
+
+def _years_note(total: float, professional: float) -> str:
+    return (f"{professional:g} years professional experience computed from your work dates"
+            + (f" (+{max(0.0, round(total - professional, 1)):g} yrs internships)" if total > professional else "") + ".")
+
+
+def with_today(snap: CandidateSnapshot) -> CandidateSnapshot:
+    """A saved understanding is kept for months while the current job goes on: count its years again, up to today."""
+    if not snap.experience_breakdown:
+        return snap
+    total, professional = _count_years(snap.experience_breakdown)
+    if snap.years_source == "dates":
+        old, new = _years_note(snap.total_years, snap.professional_years), _years_note(total, professional)
+        snap.notes = [new if n == old else n for n in snap.notes]
+        if snap.level_years is None:
+            snap.level_years = snap.professional_years
+        snap.total_years, snap.professional_years = total, professional
+        snap.internship_years = round(max(0.0, total - professional), 1)
+    return snap
+
+
+def level_may_have_changed(snap: CandidateSnapshot) -> bool:
+    """The years have crossed one of the level limits of _SYSTEM since the AI judged the level."""
+    return snap.level_years is not None and any(snap.level_years < y <= snap.professional_years for y in (1, 3, 6))
 
 
 def _named_in_profile(name: str, p: CandidateProfile, profile_text: str) -> bool:
@@ -258,9 +288,9 @@ async def understand_candidate(profile: CandidateProfile) -> tuple[Optional[Cand
     text = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     core_call = call_structured(
         task="candidate_core", version=VERSION, model=_CoreOut, system=_SYSTEM,
-        user="Candidate profile (JSON):\n" + fence(text, max_chars=16000), chain="reasoning", max_tokens=2000,
+        user=f"Today: {date.today():%B %Y}\nCandidate profile (JSON):\n" + fence(text, max_chars=16000), chain="reasoning", max_tokens=2000,
         # keyed by what the AI reads: editing salary / notice-period answers (qa_memory) reuses the answer
-        cache_parts=(hashlib.sha256(text.encode()).hexdigest(),),
+        cache_parts=(hashlib.sha256(text.encode()).hexdigest(), f"{date.today():%Y-%m}"),
     )
     names = _skill_names(profile)
     chunks = [names[i:i + SKILL_CHUNK] for i in range(0, len(names), SKILL_CHUNK)]
@@ -311,8 +341,7 @@ async def build_snapshot(profile: CandidateProfile, use_llm: bool = True) -> Can
         notes.append(f"Experience set manually to {years:g} years.")
     elif profile.experience and (total or professional):
         years, source = professional, "dates"
-        notes.append(f"{professional:g} years professional experience computed from your work dates"
-                     + (f" (+{max(0.0, round(total - professional, 1)):g} yrs internships)" if total > professional else "") + ".")
+        notes.append(_years_note(total, professional))
     else:
         years, source = 0.0, "unknown" if not profile.experience else "dates"
 

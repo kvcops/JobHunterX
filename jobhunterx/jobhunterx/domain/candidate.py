@@ -438,6 +438,7 @@ class CandidateSnapshot(BaseModel):
     internship_years: float = 0.0               # internship time not overlapping professional work
     experience_breakdown: list[dict] = Field(default_factory=list)   # per role: role, company, start, end, months, kind
     years_source: str = "unknown"               # dates | override | stated | unknown
+    level_years: Optional[float] = None         # professional years when the AI judged the level; the years above are today's
     seniority: Seniority = Seniority.ENTRY
     role_families: list[RoleFamilyFit] = Field(default_factory=list)
     target_titles: list[str] = Field(default_factory=list)

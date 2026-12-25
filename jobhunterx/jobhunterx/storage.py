@@ -865,8 +865,9 @@ async def get_snapshot(profile_hash: str) -> Optional[CandidateSnapshot]:
         row = await cur.fetchone()
     if not row:
         return None
+    from jobhunterx.intelligence.candidate import with_today
     try:
-        return CandidateSnapshot.model_validate_json(row[0])
+        return with_today(CandidateSnapshot.model_validate_json(row[0]))
     except ValueError:
         return None
 

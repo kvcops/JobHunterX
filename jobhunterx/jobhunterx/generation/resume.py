@@ -32,7 +32,7 @@ from jobhunterx.generation.content import (
     header_for,
     profile_text,
 )
-from jobhunterx.generation.evidence import check_free_text, check_rewrite, keep_tense, notable_terms, numbers, snapshot_facts
+from jobhunterx.generation.evidence import check_free_text, check_rewrite, experience_text, keep_tense, notable_terms, numbers, old_years, snapshot_facts
 from jobhunterx.generation.repair import Draft, settle
 from jobhunterx.generation.skills import group_skills
 from jobhunterx.intelligence import decisions
@@ -186,9 +186,11 @@ def role_line(e: Experience) -> str:
 def about(profile: CandidateProfile, snapshot: CandidateSnapshot) -> str:
     """The candidate without their bullets and projects: the profile plus the experience the app worked out from dates."""
     education = "\n".join(f"- {e.degree}, {e.institution} ({e.start} - {e.end}) {e.grade}" for e in profile.education)
-    return (f"Title: {profile.suggested_role or '(none)'}\nProfessional experience: {snapshot.professional_years:g} years"
-            f"{f', internships {snapshot.internship_years:g} years' if snapshot.internship_years else ''}, level {snapshot.seniority.value}\n"
-            f"Own summary: {profile.summary or '(none)'}\nSkills: {', '.join(profile.skills)}\n"
+    old = old_years(profile.summary, profile.summary, snapshot)
+    return (f"Title: {profile.suggested_role or '(none)'}\nExperience up to today, counted from the work dates: "
+            f"{experience_text(snapshot)}, level {snapshot.seniority.value}\n"
+            + (f"(The own summary's {' and '.join(old)} years is an older count: use the one above.)\n" if old else "")
+            + f"Own summary: {profile.summary or '(none)'}\nSkills: {', '.join(profile.skills)}\n"
             f"Education:\n{education or '(none)'}\n"
             f"Certifications: {', '.join(profile.certifications)}\nAchievements: {', '.join(profile.achievements)}")
 
@@ -224,8 +226,19 @@ def line_drafts(profile: CandidateProfile, bullets: dict[str, str], projects: di
 
 def summary_draft(text: str, profile: CandidateProfile, snapshot: CandidateSnapshot) -> list[Draft]:
     allowed = snapshot_facts(snapshot)
+
+    def check(t: str) -> list[str]:
+        return check_free_text(t, profile_text(profile), allowed_extra=allowed).problems + [
+            f"'{n} years' is an older count; the work dates give {experience_text(snapshot)}" for n in old_years(t, profile.summary, snapshot)]
     return [Draft(id="summary", section="summary", source=material(profile, snapshot), text=text.strip(), original=profile.summary,
-                  check=lambda t: check_free_text(t, profile_text(profile), allowed_extra=allowed).problems)] if text.strip() else []
+                  check=check)] if text.strip() else []
+
+
+def warn_old_years(summary: str, profile: CandidateProfile, snapshot: CandidateSnapshot, prov: Provenance) -> None:
+    """The candidate's own summary went in as written: say so when its count of years is behind the work dates."""
+    if old := old_years(summary, profile.summary, snapshot):
+        prov.warnings.append(f"Your own summary says {' and '.join(old)} years, but your work dates now give "
+                             f"{experience_text(snapshot)}. Update the summary in Profile.")
 
 
 def settled_projects(settled: dict[str, str], drafts: list[Draft], limit: int) -> dict[int, list[str]]:
@@ -331,6 +344,7 @@ async def generate_resume(profile: CandidateProfile, snapshot: CandidateSnapshot
     skill_groups = [SkillGroup(category=g.category, items=sorted(g.items, key=rank)) for g in groups]
     skill_groups.sort(key=lambda g: min((rank(i) for i in g.items), default=1))
 
+    warn_old_years(settled.get("summary", profile.summary), profile, snapshot, prov)
     content = ResumeContent(
         section_order=section_order(profile, snapshot, rel),
         header=header_for(profile, max_links=4),

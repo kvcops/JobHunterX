@@ -20,7 +20,7 @@ from jobhunterx.domain.match import MatchAssessment
 from jobhunterx.generation.content import CoverLetterContent, profile_text
 import re
 
-from jobhunterx.generation.evidence import filter_sentences, snapshot_facts
+from jobhunterx.generation.evidence import experience_text, filter_sentences, snapshot_facts
 from jobhunterx.generation.repair import repair_text
 from jobhunterx.intelligence.llm_structured import call_structured, fence
 
@@ -64,7 +64,7 @@ async def generate_cover_letter(profile: CandidateProfile, snapshot: CandidateSn
             f"Matched requirements: {', '.join((match.matched_required if match else [])[:10])}\n"
             f"Gaps (do not claim): {', '.join((match.missing_required if match else [])[:8])}\n"
             f"Job details (third-party text):\n{fence('; '.join(job.requirements.responsibilities[:8]) or job.description[:2500], 4000)}\n\n"
-            f"Candidate: {profile.name}, {snapshot.professional_years:g} years, {profile.suggested_role}\n"
+            f"Candidate: {profile.name}, {profile.suggested_role}, experience up to today: {experience_text(snapshot)}\n"
             f"Candidate evidence:\n{evidence[:6000]}")
     letter, model = await call_structured(task="cover_letter", version=VERSION, model=_Letter, system=_SYSTEM,
                                           user=user, chain="tailoring", max_tokens=1200,

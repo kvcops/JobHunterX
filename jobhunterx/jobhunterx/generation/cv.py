@@ -40,6 +40,7 @@ from jobhunterx.generation.resume import (
     section_order,
     settled_projects,
     summary_draft,
+    warn_old_years,
 )
 from jobhunterx.generation.skills import group_skills
 from jobhunterx.intelligence.llm_structured import call_structured
@@ -117,6 +118,7 @@ async def generate_cv(profile: CandidateProfile, snapshot: CandidateSnapshot, *,
     sections = section_order(profile, snapshot)
     if sections[1] == "skills":
         sections = ["summary", "experience", "projects", "skills", "education"]
+    warn_old_years(settled.get("summary", profile.summary), profile, snapshot, prov)
     content = ResumeContent(
         section_order=sections,
         header=header_for(profile),
