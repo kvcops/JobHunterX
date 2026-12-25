@@ -75,7 +75,7 @@ LINE_RULES = """- Pattern: strong past-tense verb + what was built or done + how
   action (Built, Added, Moved, Wrote, Cut, Measured, Deployed). Do not claim leading, designing or owning unless the source does.
 - Keep every number, exactly as written. One idea per bullet, one sentence, under 30 words, no full stop needed.
 - A project's first bullet says what was built and for whom or what. A measured or counted result always gets its own bullet.
-- Never end a line with a list of tools ("using Python and Flask") unless the source says what each one did there.
+- Never end a line with a list of tools ("using A, B and C") unless the source says what each one did there.
 - Do not open two bullets of the same entry with the same verb. No "I", "my" or "we"."""
 
 _SYSTEM = f"""You tailor a candidate's resume to ONE job. A recruiter skims it in seconds; every claim must be true and checkable,

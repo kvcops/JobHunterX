@@ -207,6 +207,7 @@ def _seed(ids_titles, status="applied"):
         for jid, title, company, hours in ids_titles:
             p = posting(id=jid, title=title, company=company, hours=hours,
                         url=f"https://boards.greenhouse.io/{company.lower()}/{jid}")
+            p.posted_at = datetime.now(timezone.utc) - timedelta(hours=hours)      # the endpoints use the real clock
             m = match()
             await storage.save_job(p, m, None)
             if status:

@@ -74,8 +74,8 @@ For each JOB REQUIREMENT set relation (same, basic, related or none):
     subject (names differ by country and institution: judge the substance). "Or equivalent experience" is met by
     relevant work. via = that education line.
   - An EXPERIENCE statement ("experience with ...") is judged against their jobs and projects.
-  - EVERYDAY PRACTICE that nobody does the candidate's job or projects without (for a software developer: version
-    control, debugging, reading logs, basic testing; the equivalent in other fields) is "basic", via that job or
+  - EVERYDAY PRACTICE that nobody does the candidate's job or projects without (the routine
+    habits of that line of work: the usual way of keeping, checking and correcting one's own work) is "basic", via that job or
     project. This never covers a named product, platform, language or specialism they do not show.
   - A SOFT SKILL (communication, teamwork, problem solving...) cannot be disproved by a resume: "basic", via the
     closest item of their work.
