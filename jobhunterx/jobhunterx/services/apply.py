@@ -32,7 +32,8 @@ log = get_logger("apply")
 
 Emit = Callable[[dict], Awaitable[None]]
 
-_tasks: dict[str, asyncio.Task] = {}
+_tasks: dict[str, asyncio.Task] = {}          # job id -> its documents being prepared (removed when done)
+_starting: set[str] = set()                   # a second click while the first is still being checked
 
 KIT_LABELS = {"resume": "Resume", "cover_letter": "Cover letter", "cv": "CV"}
 
@@ -42,8 +43,7 @@ class ApplyError(RuntimeError):
 
 
 def running(job_id: str) -> bool:
-    t = _tasks.get(job_id)
-    return bool(t and not t.done())
+    return job_id in _tasks or job_id in _starting
 
 
 def _wanted() -> list[str]:
@@ -179,6 +179,7 @@ async def _restore(job_id: str):
         return sess
     saved = await storage.get_apply_session(job_id)
     job = await _job_dict(job_id)
+    _refuse_if_working(ba, job_id)               # another application may have started during the reads
     sess = ba.new_session(job)
     if saved:
         keep = {k: saved[k] for k in ("steps", "url", "title", "kit", "runs", "started_at") if k in saved}
@@ -186,14 +187,31 @@ async def _restore(job_id: str):
     return sess
 
 
+def _refuse_if_working(ba, job_id: str) -> None:
+    """One application at a time per person: starting another would close the browser in the middle of a form."""
+    busy = next((s for s in ba._sessions.values() if s.data["status"] in ba.ACTIVE and s.data.get("user_id") == _user_id()), None)
+    if busy is None:
+        return
+    if busy.data["job_id"] == job_id:
+        raise ApplyError("The agent is already working on this job.")
+    raise ApplyError(f"The agent is still working on {busy.data['role'] or 'an application'} at {busy.data['company'] or 'another company'}. "
+                     "Wait until it is done, or stop it first.")
+
+
 async def start(job_id: str, emit: Emit, continuing: bool = False) -> dict:
     """Prepare the kit and launch the agent in the background. Returns the session snapshot."""
-    from jobhunterx.agents import browser_agent as ba
     if running(job_id):
         raise ApplyError("This application is already being prepared.")
-    existing = ba.get_session(job_id)
-    if existing and existing.data["status"] in ("launching", "running", "paused", "stopping"):
-        raise ApplyError("The agent is already working on this job.")
+    _starting.add(job_id)
+    try:
+        return await _start(job_id, emit, continuing)
+    finally:
+        _starting.discard(job_id)
+
+
+async def _start(job_id: str, emit: Emit, continuing: bool) -> dict:
+    from jobhunterx.agents import browser_agent as ba
+    _refuse_if_working(ba, job_id)
     if ba.cloud_required() and not ba.browser_use_key():
         raise ApplyError("Auto-apply needs your own Browser Use API key (it runs the browser in your Browser Use cloud, "
                          "not on this server). Add it in Settings → Web search & browser.")
@@ -211,7 +229,10 @@ async def start(job_id: str, emit: Emit, continuing: bool = False) -> dict:
         sess = await _restore(job_id)
         sess.update(status="preparing", message="Getting ready to continue…", notice="", result="")
     else:
-        sess = ba.new_session(await _job_dict(job_id))
+        job = await _job_dict(job_id)
+        await ba.close(job_id)                   # an earlier try of this job may still have its browser open
+        _refuse_if_working(ba, job_id)           # another application may have started during the checks
+        sess = ba.new_session(job)
     await db.update_job(job_id, status="preparing")
 
     async def go():
@@ -220,6 +241,7 @@ async def start(job_id: str, emit: Emit, continuing: bool = False) -> dict:
             await ba.launch(sess, profile, files, continuing=continuing)
         except asyncio.CancelledError:
             sess.update(status="stopped", message="Stopped", notice="Stopped before the browser opened.")
+            await ba._park(sess)
         except Exception as exc:
             log.error("apply_failed", job_id=job_id, error=str(exc)[:200])
             await db.update_job(job_id, status="apply_failed")
@@ -230,7 +252,8 @@ async def start(job_id: str, emit: Emit, continuing: bool = False) -> dict:
                 from jobhunterx.services.jobs import summary
                 await emit({"type": "job.updated", "job_id": job_id, "data": {"job": summary(row, None)}})
 
-    _tasks[job_id] = asyncio.create_task(go())
+    task = _tasks[job_id] = asyncio.create_task(go())
+    task.add_done_callback(lambda _: _tasks.pop(job_id, None))
     return sess.snapshot()
 
 
@@ -273,8 +296,9 @@ async def import_link(url: str, jd_text: str = "", title: str = "", company: str
 async def stop(job_id: str) -> Optional[dict]:
     from jobhunterx.agents import browser_agent as ba
     t = _tasks.get(job_id)
-    if t and not t.done():
+    if t:
         t.cancel()                        # still preparing documents
+        await asyncio.wait({t}, timeout=5)
     return await ba.stop(job_id)
 
 
@@ -283,13 +307,18 @@ async def current() -> Optional[dict]:
     sess = ba.current_session()
     if sess and sess.data.get("person_id") in (None, storage.active_person()) and sess.data.get("user_id") == _user_id():
         return sess.snapshot()
-    return await storage.latest_apply_session()
+    snap = await storage.latest_apply_session()
+    if snap and snap.get("status") == "needs_you":        # saved by an earlier run of the app: its browser is gone
+        snap.update(status="stopped", live=False, control="agent", message="Browser closed",
+                    notice="The browser is closed. Press Continue to start again from the last page.")
+    return snap
 
 
 async def cancel_all() -> None:
     from jobhunterx.agents import browser_agent as ba
-    for t in list(_tasks.values()):
-        if not t.done():
-            t.cancel()
-    _tasks.clear()
+    tasks = set(_tasks.values())
+    for t in tasks:
+        t.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=3)      # each saves itself as stopped while the database is still open
     await ba.stop_all_active_browsers()

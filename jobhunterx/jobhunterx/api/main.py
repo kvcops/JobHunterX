@@ -89,10 +89,11 @@ async def lifespan(app: FastAPI):
         log.warning("database_health_check_failed", error=str(exc)[:200])
     await storage.mark_interrupted_runs()
     await storage.mark_interrupted_apply_sessions()
+    await storage.mark_interrupted_monitors()
     from jobhunterx.agents import live_view
     live_view.bind_main_loop(asyncio.get_running_loop())
-    # learn which models each configured provider offers (non-blocking)
-    asyncio.create_task(model_catalog.refresh_available())
+    # learn which models each configured provider offers, now and every few hours (non-blocking)
+    app.state.model_refresh = asyncio.create_task(model_catalog.keep_fresh())     # kept: the loop only holds weak references
     # check watchlist companies' own job boards every few hours while the app runs
     from jobhunterx.api.routes import emit as api_emit
     from jobhunterx.config import auth_ctx
@@ -117,9 +118,13 @@ async def lifespan(app: FastAPI):
     except (asyncio.CancelledError, KeyboardInterrupt):
         pass
     finally:
-        from jobhunterx.agents.browser_agent import stop_all_active_browsers
+        app.state.model_refresh.cancel()
+        from jobhunterx.services import apply as apply_svc
+        from jobhunterx.services.search import manager as search_manager
+        # first, while the database is still open: each search saves itself as cancelled instead of staying "running"
+        await asyncio.gather(*(search_manager.cancel_person(p) for p in list(search_manager._runs)), return_exceptions=True)
         try:
-            await asyncio.wait_for(stop_all_active_browsers(), timeout=10)
+            await asyncio.wait_for(apply_svc.cancel_all(), timeout=10)
         except (asyncio.TimeoutError, Exception):
             pass
         from jobhunterx.config.database import close_pool

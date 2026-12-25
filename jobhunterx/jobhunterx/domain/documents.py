@@ -29,12 +29,22 @@ class RewriteRecord(BaseModel):
     reason: str = ""
 
 
+class CoverageItem(BaseModel):
+    """One skill the job names, and where the reader of this document stands with it."""
+    name: str                              # as the job writes it
+    required: bool = True                  # False = nice to have
+    status: Literal["page", "profile", "missing"] = "missing"   # on the page | in the profile only | in neither
+    forms: list[str] = Field(default_factory=list)   # other names that prove the same skill (what the text is searched for)
+    near: str = ""                         # a related (not equal) skill the candidate has
+
+
 class Provenance(BaseModel):
     used_experience: list[int] = Field(default_factory=list)
     used_projects: list[int] = Field(default_factory=list)
     omitted_experience: list[int] = Field(default_factory=list)
     omitted_projects: list[int] = Field(default_factory=list)
     rewrites: list[RewriteRecord] = Field(default_factory=list)
+    coverage: list[CoverageItem] = Field(default_factory=list)   # resumes for a job (generation/coverage.py)
     warnings: list[str] = Field(default_factory=list)
     llm_model: str = ""
     llm_calls: int = 0
@@ -58,5 +68,5 @@ class GeneratedDocument(BaseModel):
     # What the one-page fitter hid in the stored PDF (e.g. {"max_bullets_per_exp": 2}); empty = everything shows.
     fit: dict[str, Any] = Field(default_factory=dict)
     # A resume made for a job description the user brought (pasted text or a link), not a saved job:
-    # {"title", "company", "url", "keywords": [...], "matched": [...]}. Empty for every other document.
+    # {"title", "company", "url"} (older ones also carry "keywords" and "matched", now provenance.coverage).
     target: dict[str, Any] = Field(default_factory=dict)

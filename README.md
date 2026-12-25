@@ -103,11 +103,13 @@ today, who can refer you, what to build so recruiters reply, and how to prepare 
 
 | Feature | Where | What it does for you |
 |:--|:--|:--|
-| ⚡ **Today** (new home page) | `#/today` | One ranked list of what to do now: interviews to prep, follow-ups that are due, referral asks, fresh roles to apply to. A 5-step checklist gets a first-timer to the first application. Weekly numbers: applied, replies, **interviews per 10 applications**. |
+| ⚡ **Today** (new home page) | `#/today` | One ranked list of what to do now: interviews to prep, follow-ups that are due, people to message, fresh roles to apply to. The plan for a day is up to 3 good applications and 1 message to a person, not a volume goal. A 5-step checklist gets a first-timer to the first application. Your numbers stand next to the honest base rate: in the best Indian test (2021-22), 1.7% of cold applications led to an interview call. |
+| 🙋 **Who do you know here?** | Today | Up to 5 companies with a job that could fit you. *I know someone* saves the contact, the ask and a draft message in one step; *Nobody* gives you a search for your college's alumni and is not asked again. A saved contact shows up by itself when their company has a new fitting job. |
+| 🔎 **A named person** | job drawer → *Reach a real person* | Reads the company's own about / team page (when its robots.txt allows it) and shows a name only with the exact words on that page. Nobody named there = it says so. No guessed emails or profile links. |
 | 🧭 **Next step on every job** | Discover cards + job drawer | Each job gets one clear action: *Apply now*, *Get a referral first*, *Build proof first*, *Follow up*, *Prep interview* or *Skip*. Postings 45+ days old (not re-verified as live on the employer's own board) are marked **Skip — probably filled**. |
 | 📬 **Paste a reply** | Today → "Got a reply?" | Paste a recruiter email or message. It is read **in the app**, matched to your application, and the status (rejected / interview / offer…) is updated. Nothing is sent anywhere. |
 | ⏰ **Follow-ups** | Today + job drawer | The first follow-up is due 7 days after applying, a second one at least 5 days later, never a third. A short, honest draft is written for you to copy. |
-| 🤝 **Referrals** | `#/referrals` | Keep alumni, ex-colleagues and friends; **import your LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data). For each job it shows who you know at that company and tracks each ask: *to ask → asked → referred → interview*. |
+| 🤝 **Referrals** | `#/referrals` | Keep alumni, ex-colleagues and friends; **import your LinkedIn `Connections.csv`** (LinkedIn → Settings → Data privacy → Get a copy of your data; newer files may leave out company, role and email). For each job it shows who you know at that company and tracks each ask: *to ask → asked → referred → interview*. |
 
 ### 🌱 Grow
 
@@ -123,9 +125,13 @@ today, who can refer you, what to build so recruiters reply, and how to prepare 
 * 🔎 **Discover keeps your results.** Before, pressing *Search now* again switched the list to "this search only", so
   earlier results seemed to vanish. Now every job a search sees is remembered (a new `job_runs` table), the list stays
   on **All**, and jobs from the latest search get a **New this search** tag.
-* 🌐 **Free CDNs, no keys.** On a server, Preact, htm and three.js load from **jsDelivr**, then **esm.sh**
-  (Cloudflare's network), then the app's own copy — always one source per library set, so there is never a second
-  copy of Preact. On your own computer the local copy is used. `ASSET_CDN=off` turns CDNs off (strict CSP).
+* 🌐 **Free CDN only for the 3D office, no keys.** Preact and htm always come from the app itself. three.js, which is much
+  bigger, loads on a server from **jsDelivr**, then **esm.sh** (Cloudflare's network), then the app's own copy. On your
+  own computer the local copy is used. `ASSET_CDN=off` turns CDNs off (strict CSP).
+* 🎯 **Gemini Decision 2** runs on the same Google key as the other Gemini models, with its own free limits. It makes quick
+  choices such as shortlisting; when it is not available, the usual AI models decide.
+* 🗓️ **Older jobs step aside.** Fitting jobs older than 60 days (30 for early-career profiles) leave the recommended
+  lists; they stay under **All**. The menu puts the everyday pages first and the occasional ones under **More**.
 * 🤖 **AI models refreshed** (Gemini untouched): Kilo's free models are now `nemotron-3.5-lightning:free`,
   `nemotron-3-ultra-550b-a55b:free` and `meta/muse-ember-1.1:free`; LLM7 uses its `fast` / `default` selectors instead
   of fixed model names; NVIDIA and Groq models that were switched off (HTTP 410) are gone. A model that answers
@@ -200,9 +206,9 @@ person reading a direct application or a referral treats "1–3 years" as a pref
 | **Employer reachability from data**: an employer's own entry-level postings in the last 90 days (daily India copy of employer boards) raise or lower the chance to be seen | No hand-made "fresher-friendly" company list |
 | **Scam filter**: fees / UPI, per-task payouts, WhatsApp-only contact, ID or OTP requests, "no interview" offers… critical hits are never recommended | Fake jobs target freshers hardest |
 | **Referral pack** in the Connector: the job link and ID, three lines the referrer can paste, one proof link from your profile | Referral portals work per job ID |
-| **Results**: log how you applied (own site, referral, note to the team…) and what happened; Tracker → Results shows interviews per 10 applications per route, and switches to a diagnosis after 40 applications under 3% replies | Learn what works *for you* |
+| **Results**: log how you applied (own site, referral, note to the team…) and what happened; Tracker → Results shows interviews per 10 applications per route, next to the Indian base rate, and suggests a review after about 60 silent, well-matched applications | Learn what works *for you* |
 | **Honest forms**: the browser agent never rounds experience up on knockout questions | An inflated answer gets caught at interview |
-| **Startup and community sources** (no key): YC Work at a Startup (each role shows its own minimum experience — many say "new grads ok" — and the founder hiring), the r/developersIndia monthly "Who's hiring?" thread, and founders' "we're hiring" posts on X / LinkedIn found through your search providers | Small teams hire early-career people and often post nowhere else |
+| **Startup and community sources** (no key): YC Work at a Startup (off by default; each role shows its own minimum experience — many say "new grads ok" — and the founder hiring), the r/developersIndia monthly "Who's hiring?" thread, and founders' "we're hiring" posts on X / LinkedIn found through your search providers | Small teams hire early-career people and often post nowhere else |
 | **Recently funded**: startup funding headlines (Inc42, Entrackr, YourStory, Google News). Their openings in the employer-boards copy go first in a search, their jobs get a small "newly funded" reach signal, and Companies → Recently funded lists them with a Watch button | Teams that just raised hire next, before posting on the big boards |
 | **Website age check**: the apply site's registration date from the public domain registry (RDAP). Under 30 days → warning, under 180 → caution, a new site plus another scam signal → never recommended | Fake job sites are usually weeks old |
 
@@ -218,7 +224,7 @@ Jobs scored before an update are re-scored automatically (no AI calls) the next 
 
 ## 🗺️ The whole journey
 
-Everything happens in this order — the sidebar is ordered the same way. 👇
+Everything happens in this order. 👇
 
 ```mermaid
 flowchart LR
@@ -764,7 +770,7 @@ e.g. `MODEL_LIMITS_JSON={"gemini/gemini-3.5-flash-lite": {"rpm": 30, "rpd": 1000
 | **Other pages** (job boards, aggregators) | Unverified | Text only; if the page links to a supported ATS posting, that posting is used instead |
 | **Adzuna** — optional, off until you add `ADZUNA_API_KEY=app_id:app_key` | Aggregated, **inferred** | Each role is first looked up on the employer's own board (first-party wins); staffing agencies are dropped. Code: `discovery/job_apis.py` |
 | **Hacker News** — optional, **off by default** (`ENABLE_HN_SOURCE=true`) | Community post, **inferred** | YC startups' job posts + monthly "Who is hiring?"; only India / your cities / India-friendly remote roles in your field are kept; the hiring email is passed to the Connector |
-| **YC Work at a Startup** — on by default (`ENABLE_YC_SOURCE`), no key | Job board, **verified** title and minimum experience | Public ycombinator.com/jobs pages for India, your city and remote; US-only remote roles and listings older than 120 days dropped; the job page adds the description, the hiring founder and the company site. Code: `discovery/community.py` |
+| **YC Work at a Startup** — **off by default** (`ENABLE_YC_SOURCE=true`; YC's terms forbid automated collection) | Job board, **verified** title and minimum experience | Public ycombinator.com/jobs pages for India, your city and remote; US-only remote roles and listings older than 120 days dropped; the job page adds the description, the hiring founder and the company site. Code: `discovery/community.py` |
 | **r/developersIndia "Who's hiring?"** — on by default (`ENABLE_REDDIT_SOURCE`), no key | Community post, **inferred** | Top-level comments of the monthly megathread, read from their fixed template (company, link, location, role, experience, pay); questions and other countries skipped. Public JSON with RSS fallback; Reddit refuses some cloud addresses and rate-limits, so it may give nothing on a server |
 | **Founder hiring posts** — on by default (`ENABLE_FOUNDER_POSTS`) | Search result, **inferred** | "We're hiring" posts on X found through your web search providers only. JobHunterX never opens or logs in to X; the post's date is read from its id and posts older than 60 days dropped. Free search engines rarely surface fresh posts, so expect few |
 | **Funding news** — on by default (`ENABLE_FUNDING_SIGNALS`), no key | News headline | Inc42, Entrackr, YourStory and Google News RSS, refreshed at most every 6 hours, kept 6 months. Used to rank, not as job postings. Code: `discovery/funding.py` |
@@ -1029,7 +1035,7 @@ SECRET_KEY=a-long-random-text      # encrypts users' saved keys; keep it the sam
 
 | Setting | Default | What it means |
 |:--|:--|:--|
-| `ASSET_CDN` | `auto` | Load Preact / htm / three.js from free CDNs (jsDelivr → esm.sh) on a server, local copy as fallback. `off` = local only |
+| `ASSET_CDN` | `auto` | Load three.js (the 3D office) from free CDNs (jsDelivr → esm.sh) on a server, local copy as fallback. Preact and htm are always local. `off` = local only |
 | `APPLY_WITH_COVER_LETTER` | `true` | Write and attach a cover letter when applying |
 | `APPLY_WITH_CV` | `true` | Write and attach your CV when a form asks for one |
 | `BROWSER_MAX_STEPS` | `40` | Most steps per Auto-apply run |
@@ -1039,9 +1045,9 @@ SECRET_KEY=a-long-random-text      # encrypts users' saved keys; keep it the sam
 | `MODEL_LIMITS_JSON` | — | Override any model's free-tier limits |
 | `ADZUNA_API_KEY` | — | Optional Adzuna jobs, `app_id:app_key` |
 | `ENABLE_HN_SOURCE` | `false` | Optional Hacker News jobs |
-| `ENABLE_YC_SOURCE` · `ENABLE_REDDIT_SOURCE` · `ENABLE_FOUNDER_POSTS` | `true` | YC startup jobs, r/developersIndia hiring thread, founder hiring posts |
+| `ENABLE_YC_SOURCE` · `ENABLE_REDDIT_SOURCE` · `ENABLE_FOUNDER_POSTS` | `false` · `true` · `true` | YC startup jobs, r/developersIndia hiring thread, founder hiring posts |
 | `ENABLE_FUNDING_SIGNALS` · `ENABLE_DOMAIN_AGE_CHECK` | `true` | Funding news (ranking + Recently funded) and the website-age scam check |
-| `ENABLE_LINKEDIN_SOURCE` · `LINKEDIN_MAX_APPLICANTS` | `false` · `150` | LinkedIn public feed (only to find roles on employer boards; LinkedIn postings are never shown) |
+| `ENABLE_LINKEDIN_SOURCE` | `false` | LinkedIn public feed (only to find roles on employer boards; LinkedIn postings are never shown) |
 
 <br/>
 <div align="center"><img src="https://raw.githubusercontent.com/andreasbm/readme/master/assets/lines/rainbow.gif" width="100%" height="4px"/></div>
@@ -1073,7 +1079,7 @@ jobhunterx/jobhunterx/
 ├── api/             # 🔌 FastAPI routes, WebSockets (/ws events, /ws/browser live view), rate limiting
 ├── config/          # ⚙️ Settings, model catalog & limits, LLM router, OpenAI-compatible client, app state
 └── web/             # 🎨 Preact + htm UI, no build step: js/{actions,components/ui,views/{discover,world3d,other},lib,state}/,
-                     #    styles/ (split CSS), css/loop.css + css/growth.css (new pages), lib/vendor.js (CDN loader)
+                     #    styles/ (split CSS), css/loop.css + css/growth.css (new pages), lib/vendor.js (library loader)
 ```
 
 * 🚀 **One command to run it:** `start.ps1` / `start.bat` (Windows) and `start.sh` (macOS / Linux) set up uv, the venv and packages, check that everything loads, start the app, and open the browser only once it answers.

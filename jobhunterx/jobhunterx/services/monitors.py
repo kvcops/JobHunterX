@@ -15,6 +15,7 @@ from typing import Optional
 
 from jobhunterx import storage
 from jobhunterx.agents import browser_worker, live_view
+from jobhunterx.api.ws import manager as ws_manager
 from jobhunterx.config.logging import get_logger
 from jobhunterx.discovery import recipes
 
@@ -22,6 +23,7 @@ log = get_logger("monitors")
 
 STEPS_KEEP = 14
 SAMPLE_KEEP = 40
+SCOUT_MAX_S = 1200           # scouts run one at a time: a hung one must not block every later company
 _scout_lock: Optional[asyncio.Lock] = None      # one scout at a time (created on the browser worker loop)
 
 
@@ -38,9 +40,12 @@ def public(m: dict) -> dict:
 
 def _publish(m: dict) -> None:
     """Save and tell the UI — callable from the browser worker thread."""
-    snap = dict(m)
-    live_view._on_main(storage.save_monitor(snap))
-    live_view.broadcast_event({"type": "monitor.updated", "person_id": snap.get("person_id"), "data": {"monitor": public(snap)}})
+    live_view._on_main(_store(dict(m)))
+
+
+async def _store(m: dict) -> None:
+    if await storage.update_monitor(m):          # False: deleted meanwhile — stays deleted, in the page too
+        await ws_manager.broadcast({"type": "monitor.updated", "person_id": m.get("person_id"), "data": {"monitor": public(m)}})
 
 
 async def add(company: str, location: str = "", keyword: str = "", default_keyword: str = "") -> dict:
@@ -63,8 +68,10 @@ async def rescout(monitor_id: str, default_keyword: str = "") -> Optional[dict]:
     m = await storage.get_monitor(monitor_id)
     if not m:
         return None
+    if m.get("status") in ("queued", "scouting"):
+        return public(m)                          # already on its way
     m.update(status="queued", message="Waiting for the scout…", steps=[], error="")
-    await storage.save_monitor(m)
+    await storage.update_monitor(m)
     browser_worker.submit(_scout(m, m.get("keyword") or default_keyword))
     return public(m)
 
@@ -76,6 +83,8 @@ async def _scout(m: dict, keyword: str) -> None:
     if _scout_lock is None:
         _scout_lock = asyncio.Lock()
     async with _scout_lock:
+        if not await storage.get_monitor(m["id"]):
+            return                                # deleted while it waited
         from jobhunterx.config import auth_ctx
         user = auth_ctx.current()
         live_view.set_owner("scout", user.id if user else None)     # prod mode: only this user watches it
@@ -90,9 +99,9 @@ async def _scout(m: dict, keyword: str) -> None:
             _publish(m)
 
         try:
-            res = await career_scout.scout(m["company"], m.get("location", ""), keyword, on_step=step)
+            res = await asyncio.wait_for(career_scout.scout(m["company"], m.get("location", ""), keyword, on_step=step), SCOUT_MAX_S)
         except Exception as exc:                       # never leave a monitor stuck on "scouting"
-            res = {"ok": False, "error": f"The scout stopped: {str(exc)[:200]}"}
+            res = {"ok": False, "error": f"The scout stopped: {str(exc)[:200] or 'it took too long'}"}
         if res.get("ok"):
             jobs = res.get("jobs") or []
             m.update(status="ready", recipe=res["recipe"], found_via=res.get("found_via", ""),
@@ -117,8 +126,7 @@ async def check(monitor_id: str, keywords: Optional[list[str]] = None) -> Option
     except Exception as exc:
         log.warning("monitor_check_failed", company=m["company"], error=str(exc)[:200])
         m.update(error=f"Check failed: {str(exc)[:160]} — try Re-scout if the site changed.", last_check_at=_now())
-    await storage.save_monitor(m)
-    live_view.broadcast_event({"type": "monitor.updated", "person_id": m.get("person_id"), "data": {"monitor": public(m)}})
+    await _store(m)
     return public(m)
 
 
@@ -139,7 +147,7 @@ async def jobs_for_search(keywords: list[str]) -> list[tuple[dict, recipes.JobLi
             return
         out.extend((m, l) for l in links if l.url)
         m.update(last_count=len(links), last_check_at=_now())
-        await storage.save_monitor(m)
+        await storage.update_monitor(m)
 
     await asyncio.gather(*(one(m) for m in await ready()))
     return out

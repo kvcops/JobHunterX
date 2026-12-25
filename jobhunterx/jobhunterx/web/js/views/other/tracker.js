@@ -12,7 +12,7 @@ import { ResultsPanel } from './settings_sections.js';
 // ---------------------------------------------------------------------------- tracker
 // Stages follow the application journey; "Closed" gathers rejected and archived jobs.
 const LANES = [
-  { key: 'saved', label: 'Saved', statuses: ['saved'], next: 'preparing', tip: 'Generate a tailored resume, then move it to Preparing.' },
+  { key: 'saved', label: 'Saved', statuses: ['saved', 'new'], next: 'preparing', tip: 'Generate a tailored resume, then move it to Preparing.' },
   { key: 'preparing', label: 'Preparing', statuses: ['preparing'], next: 'applied', tip: 'Documents ready? Apply and move it to Applied.' },
   { key: 'applied', label: 'Applied', statuses: ['applied'], next: 'interviewing', tip: 'Waiting to hear back — follow up after a week.' },
   { key: 'interviewing', label: 'Interviewing', statuses: ['interviewing'], next: 'offer', tip: 'In conversation — prepare from the job requirements.' },
@@ -41,7 +41,7 @@ function TrackRow({ job, statuses, selected, index, onOpen }) {
     <button type="button" class="job-main tr-main" onClick=${() => onOpen(job.id)} aria-label=${`Open ${job.title} at ${job.company}`} aria-current=${selected ? 'true' : undefined}>
       <${Monogram} name=${job.company} size=${38} />
       <div class="grow">
-        <div class="job-company">${job.company || 'Unknown company'}<span class="job-when">${job.posted_at ? relTime(job.posted_at) : relTime(job.discovered_at)}</span></div>
+        <div class="job-company">${job.company || 'Unknown company'}<span class="job-when">${job.posted_at ? `posted ${relTime(job.posted_at)}` : `found ${relTime(job.discovered_at)}`}</span></div>
         <strong class="track-title">${job.title}</strong>
         <div class="tr-sub"><span class=${`tc-doc ${docs.resume ? 'on' : ''}`}><${Icon} name="doc" size=${12} />${docs.resume ? 'Resume ready' : 'No resume yet'}</span>
           <span>${job.location || 'Location not stated'}</span></div>
@@ -108,7 +108,7 @@ export function TrackerView() {
     .filter(([, g]) => g.length);
   let k = 0;
   return html`<div class="view view-tracker">
-    <${PageHead} title=${html`Application <span class="serif">tracker</span>`} sub="Every saved job, from shortlist to offer — move it forward with one click."
+    <${PageHead} title=${html`Application <span class="serif">tracker</span>`} sub="Every job you saved or applied to, from shortlist to offer — move it forward with one click."
       actions=${html`<${Button} icon="refresh" busy=${tr.status === 'refreshing'} onClick=${loadTracker}>Refresh</${Button}>`} />
     ${tr.status === 'error' ? html`<${ErrorBox} message=${tr.error} onRetry=${loadTracker} />` : null}
     ${tr.status === 'ready' && !jobs.length ? html`<div class="card pane-center grow-fill"><${EmptyState} icon="star" title="Nothing tracked yet"

@@ -13,7 +13,7 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from contextvars import ContextVar
@@ -23,6 +23,7 @@ import aiosqlite
 from jobhunterx.config import app_state
 from jobhunterx.config import auth_ctx
 from jobhunterx.config import database as legacy
+from jobhunterx.config.settings import server_settings
 from jobhunterx.domain.candidate import CandidateSnapshot
 from jobhunterx.domain.documents import GeneratedDocument
 from jobhunterx.domain.job import JobPosting
@@ -138,6 +139,9 @@ async def migrate() -> None:
         orphans = 0
         for table in _PERSON_TABLES:
             orphans += (await (await db.execute(f"SELECT COUNT(*) FROM {table} WHERE person_id IS NULL")).fetchone())[0]
+        if orphans and server_settings().prod and await (await db.execute(
+                "SELECT 1 FROM people WHERE user_id IS NOT NULL LIMIT 1")).fetchone():
+            orphans = 0         # login already in use: the most recent profile can be another user's, so leave them unowned
         if orphans:
             row = await (await db.execute("SELECT id FROM people ORDER BY COALESCE(last_used_at, created_at) DESC LIMIT 1")).fetchone()
             pid = row[0] if row else None
@@ -228,7 +232,8 @@ async def people_of_user(user_id: str) -> list[str]:
 def _scope(where: str = "", params: tuple = ()) -> tuple[str, tuple]:
     """Prefix a WHERE clause with the active person filter."""
     pid = active_person()
-    clause = "person_id = ?" if pid else "person_id IS NULL"
+    # a signed-in user without a profile yet sees nothing: ownerless rows are not theirs
+    clause = "person_id = ?" if pid else "person_id IS NULL" if auth_ctx.current() is None else "0 = 1"
     p = (pid,) if pid else ()
     return (f"{clause} AND ({where})" if where else clause), (*p, *params)
 
@@ -364,6 +369,9 @@ async def delete_person(pid: str) -> None:
             await db.execute(f"DELETE FROM {table} WHERE person_id = ?", (pid,))
         await db.execute("DELETE FROM people WHERE id = ?", (pid,))
         await db.commit()
+    answers = app_state.get("today.answers") or {}
+    if pid in answers:
+        await app_state.set("today.answers", {k: v for k, v in answers.items() if k != pid})
     if active_person() == pid:
         if auth_ctx.current() is not None:
             people = await list_people()
@@ -541,6 +549,18 @@ async def count_many(conditions: dict[str, str], where: str = "", params: tuple 
         cur = await db.execute(f"SELECT {cols} FROM jobs WHERE {where}", params)
         row = await cur.fetchone()
     return dict(zip(conditions, row))
+
+
+async def job_cities(where: str = "", params: tuple = ()) -> list[str]:
+    """City names of the matching jobs, the ones with most jobs first (a country standing in for a city is left out)."""
+    where, params = _scope(where, params)
+    async with _conn() as db:
+        cur = await db.execute(
+            f"SELECT TRIM(l.value) FROM (SELECT posting_json FROM jobs WHERE {where} AND posting_json IS NOT NULL) j, "
+            "json_each(j.posting_json, '$.locations') l WHERE TRIM(l.value) != '' AND LOWER(l.value) != 'remote' AND LOWER(l.value) NOT IN "
+            "(SELECT LOWER(value) FROM json_each(j.posting_json, '$.countries')) "
+            "GROUP BY LOWER(TRIM(l.value)) ORDER BY COUNT(*) DESC, 1 LIMIT 60", params)
+        return [r[0] for r in await cur.fetchall()]
 
 
 async def job_exists_many(jobs: list[JobPosting]) -> set[int]:
@@ -743,8 +763,31 @@ async def save_monitor(m: dict) -> None:
         await db.commit()
 
 
+async def update_monitor(m: dict) -> bool:
+    """Like save_monitor for one that exists; False when it was deleted meanwhile (a running scout must not bring it back)."""
+    m["updated_at"] = _now()
+    async with _conn() as db:
+        cur = await db.execute("UPDATE company_monitors SET status = ?, data_json = ?, updated_at = ? WHERE id = ?",
+                               (m.get("status", ""), json.dumps(m, default=str), m["updated_at"], m["id"]))
+        await db.commit()
+        return cur.rowcount > 0
+
+
+async def mark_interrupted_monitors() -> None:
+    """A scout from a previous process is gone: a company it already knew stays ready, a new one can be scouted again."""
+    async with _conn() as db:
+        cur = await db.execute("SELECT data_json FROM company_monitors WHERE status IN ('queued', 'scouting')")
+        rows = [json.loads(r[0]) for r in await cur.fetchall()]
+    for m in rows:
+        m.update(status="ready" if m.get("recipe") else "failed", message="Scouting was interrupted",
+                 error="The app restarted while this was being scouted. Press Re-scout.")
+        await update_monitor(m)
+
+
 async def list_monitors(person_id: Optional[str] = None) -> list[dict]:
     pid = person_id if person_id is not None else active_person()
+    if pid is None and auth_ctx.current() is not None:
+        return []
     async with _conn() as db:
         cur = await db.execute("SELECT data_json FROM company_monitors WHERE person_id IS ? ORDER BY created_at DESC", (pid,))
         return [json.loads(r[0]) for r in await cur.fetchall()]
@@ -780,14 +823,36 @@ async def mark_interrupted_apply_sessions() -> None:
         cur = await db.execute("SELECT job_id, status, data_json FROM apply_sessions")
         for jid, status, data in await cur.fetchall():
             snap = json.loads(data)
-            if status in _APPLY_ACTIVE:
+            if status in _APPLY_ACTIVE or status == "needs_you":
                 snap.update(status="stopped", message="Stopped",
                             notice="The app restarted while this was running. Press Continue to pick up from the last page.")
             elif not snap.get("live"):
                 continue
             snap.update(live=False, control="agent")
             await db.execute("UPDATE apply_sessions SET status = ?, data_json = ? WHERE job_id = ?", (snap["status"], json.dumps(snap), jid))
+        await db.execute("UPDATE jobs SET status = 'needs_attention' WHERE status = 'preparing'")     # nothing else resets it
         await db.commit()
+
+
+LOG_KEEP_DAYS = 90
+
+
+async def prune_logs() -> None:
+    """Old telemetry and caches only (AI call log, search usage ledger, profile understandings no job or document uses,
+    watch checks that found nothing) — never jobs, documents, profiles or outcomes."""
+    from jobhunterx.tools.usage_ledger import init_ledger_db
+    await init_ledger_db()
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=LOG_KEEP_DAYS)).strftime("%Y-%m-%d")
+    async with _conn() as db:
+        for sql in ("DELETE FROM agent_runs WHERE created_at < ?",
+                    "DELETE FROM search_usage_ledger WHERE timestamp < ?",
+                    "DELETE FROM snapshots WHERE created_at < ? "
+                    "AND NOT EXISTS (SELECT 1 FROM jobs WHERE jobs.profile_hash = snapshots.profile_hash) "
+                    "AND NOT EXISTS (SELECT 1 FROM documents WHERE documents.profile_hash = snapshots.profile_hash)",
+                    "DELETE FROM search_runs WHERE created_at < ? AND json_extract(data_json, '$.mode') = 'watch' "
+                    "AND id NOT IN (SELECT run_id FROM job_runs)"):
+            await db.execute(sql, (cutoff,))
+            await db.commit()               # one short write at a time
 
 
 # ---------------------------------------------------------------------------

@@ -154,7 +154,7 @@ def test_referral_pack_uses_only_profile_facts():
 def test_outcome_summary_and_stop_loss():
     from jobhunterx.services import outcomes
     recs = [{"channel": "linkedin", "band": "direct", "track": "main", "human_path": False, "age_days_at_apply": 9,
-             "events": []} for _ in range(40)]
+             "events": []} for _ in range(60)]
     recs += [{"channel": "referral", "band": "direct", "track": "main", "human_path": True, "age_days_at_apply": 1,
               "events": [{"kind": "reply", "at": "x"}, {"kind": "interview", "at": "y"}]}]
     s = outcomes.summarize(recs)

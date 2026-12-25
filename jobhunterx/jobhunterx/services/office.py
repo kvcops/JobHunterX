@@ -378,8 +378,8 @@ async def refill(force: bool = False) -> int:
         return 0
     if not app_state.office_ai_enabled():
         return 0                                  # office AI is off: no AI calls for the office at all
-    run = await storage.latest_run()
-    if run and run.get("status") in ("queued", "running"):
+    from jobhunterx.services.search import manager as search_manager
+    if search_manager.running:                    # anyone's search, not only the open profile's
         return 0                                  # a search needs the free AI limits more than the office does
     _state["running"] = True
     added = 0

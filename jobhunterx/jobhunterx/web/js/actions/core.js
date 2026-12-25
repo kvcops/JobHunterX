@@ -51,7 +51,13 @@ export function errorText(err) {
   if (err instanceof ApiError) return err.message;
   return (err && err.message) || 'Something went wrong.';
 }
+/** Take it before a request; the returned check is true when the profile was switched meanwhile (the answer is then not for this screen). */
+export function profileGuard() {
+  const who = getState().people.active;
+  return () => getState().people.active !== who;
+}
 export function confirmAction(opts) {
+  closeConfirm(false);          // a second question replaces an open one: answer the first, so its caller does not wait forever
   return new Promise((resolve) => setState((s) => ({ ...s, confirm: { ...opts, resolve } })));
 }
 export function closeConfirm(result) {
@@ -104,9 +110,11 @@ export function reconcileListMembership(job) {
     const should = inRunScope && matchesList(job, list);
     const has = list.ids.includes(job.id);
     if (should === has) {
-      return has ? { ...s, list: { ...list, ids: sortIds(list.ids, s.jobs.byId, list.sort) } } : s;
+      return has ? { ...s, list: { ...list, ids: sortIds(list.ids, s.jobs.byId, list.sort, list.view) } } : s;
     }
-    const ids = should ? sortIds([...list.ids, job.id], s.jobs.byId, list.sort) : list.ids.filter((x) => x !== job.id);
+    const ids = should ? sortIds([...list.ids, job.id], s.jobs.byId, list.sort, list.view) : list.ids.filter((x) => x !== job.id);
+    // it belongs below the pages loaded so far: it comes with its page (added here, the next page would skip one job)
+    if (should && list.hasMore && ids[ids.length - 1] === job.id) return s;
     return { ...s, list: { ...list, ids } };
   });
 }
@@ -118,6 +126,8 @@ export function removeJobs(ids) {
     return { ...s, jobs: { byId }, details, list: { ...s.list, ids: s.list.ids.filter((x) => !ids.includes(x)) },
       tracker: { ...s.tracker, ids: s.tracker.ids.filter((x) => !ids.includes(x)) } };
   });
+  const route = getState().route;
+  if (route.jobId && ids.includes(route.jobId)) navigate(`#/${route.page}`);      // the open job is gone (also when another tab removed it)
 }
 
 // ---------------------------------------------------------------------------

@@ -93,7 +93,8 @@ export function officeApi(office) {
       for (const a of arcades) a.tex.dispose();
       owned.forEach((m) => { if (m.map) m.map.dispose(); if (m.dispose) m.dispose(); });
       envTex.dispose();
-      renderer.dispose(); el.remove();
+      renderer.dispose(); renderer.forceContextLoss(); el.remove();      // browsers allow only a few live WebGL contexts
+      if (window.__jhxOffice && window.__jhxOffice.renderer === renderer) delete window.__jhxOffice;    // it would keep the whole office in memory
     },
   };
 }

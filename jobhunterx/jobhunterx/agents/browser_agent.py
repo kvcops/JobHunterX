@@ -13,8 +13,10 @@ import asyncio
 import os
 import re
 import sys
+import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
@@ -35,6 +37,9 @@ log = get_logger("browser_agent")
 # "on_BrowserStartEvent ... timed out after 30.0s". Give the start real room (still overridable from the env).
 for _ev, _secs in (("BrowserStartEvent", "120"), ("BrowserLaunchEvent", "120"), ("BrowserConnectedEvent", "90")):
     os.environ.setdefault(f"TIMEOUT_{_ev}", _secs)
+# browser-use's usage telemetry is on by default and sends the whole task text: the candidate's name, phone, pay.
+os.environ.setdefault("ANONYMIZED_TELEMETRY", "false")
+os.environ.setdefault("BROWSER_USE_CLOUD_SYNC", "false")
 
 # Persistent profile path reused across runs. A stable profile accumulates
 # cookies, localStorage and an auth "history" that Cloudflare scores as a
@@ -154,7 +159,21 @@ def _detect_page_type(page_text: str) -> str:
 # Stealth browser profile builder (Cloudflare / bot-detection mitigation)
 # ---------------------------------------------------------------------------
 
-async def _build_stealth_profile(settings: Settings, sess: Optional["ApplySession"] = None) -> Any:
+def own_cdp_url() -> str:
+    """BROWSER_CDP_URL: a Chrome the owner started. It has their logins, so only the admin / local app may use it."""
+    from jobhunterx.config import auth_ctx
+    return "" if auth_ctx.restricted() else (get_settings().browser_cdp_url or os.getenv("BROWSER_CDP_URL") or "").strip()
+
+
+def _profile_dir() -> Path:
+    """Where Chrome keeps cookies and logins between runs. Other logins (prod mode) each get their own folder: a site
+    one person signed in to must never open signed in for somebody else."""
+    from jobhunterx.config import auth_ctx
+    user = auth_ctx.restricted()
+    return (_STEALTH_USER_DATA_DIR / "users" / user.id if user else _STEALTH_USER_DATA_DIR).resolve()
+
+
+async def _build_stealth_profile(settings: Settings, sess: "ApplySession") -> Any:
     """Build a BrowserProfile that bot checks (Cloudflare, reCAPTCHA v3, hCaptcha) score as a normal person.
 
     What actually gets agents flagged, and what is done about each:
@@ -170,11 +189,10 @@ async def _build_stealth_profile(settings: Settings, sess: Optional["ApplySessio
     Tiers: BROWSER_CDP_URL (any Chrome you started, or a hosted browser) → browser-use cloud → local real Chrome.
     """
     from browser_use import BrowserProfile
-    from jobhunterx.config import auth_ctx
 
     key = browser_use_key()
     if key:                                 # a Browser Use cloud browser: runs on their machines, not on our memory
-        owner = (sess.data.get("user_id") or sess.data.get("person_id") or "local") if sess is not None else "local"
+        owner = sess.data.get("user_id") or sess.data.get("person_id") or "local"
         country = None
         try:
             from jobhunterx.services import profile as profile_svc
@@ -182,38 +200,42 @@ async def _build_stealth_profile(settings: Settings, sess: Optional["ApplySessio
             country = _country_code(prof.preferences.home_country if prof else "")
         except Exception:
             pass
-        cloud = await _create_cloud_browser(key, profile_id=await _cloud_profile_id(key, str(owner)), country=country)
-        if sess is not None:
-            sess.cloud = {"id": cloud["id"], "key": key, "liveUrl": cloud.get("liveUrl")}
+        making = asyncio.ensure_future(_create_cloud_browser(key, profile_id=await _cloud_profile_id(key, str(owner)), country=country))
+        try:
+            cloud = await asyncio.shield(making)
+        except asyncio.CancelledError:       # stopped meanwhile: it may already be billing, so get its id to end it
+            try:
+                sess.cloud = {**await making, "key": key}
+            except Exception:
+                pass
+            raise
+        sess.cloud = {**cloud, "key": key}
         log.info("browser_profile_browser_use_cloud", session=str(cloud["id"])[:12])
         return BrowserProfile(cdp_url=cloud["cdpUrl"], keep_alive=True,
                               viewport=dict(zip(("width", "height"), live_view.viewport_size())))
     if cloud_required():
         raise RuntimeError("Add your Browser Use API key in Settings to use auto-apply.")
 
-    # the server's own Chrome (BROWSER_CDP_URL) has the admin's logins: only the admin / local app may use it
-    cdp_url = "" if auth_ctx.restricted() else (getattr(settings, "browser_cdp_url", "") or os.getenv("BROWSER_CDP_URL") or "").strip()
+    cdp_url = own_cdp_url()
+    sess.external = bool(cdp_url)
     if cdp_url:
         log.info("browser_profile_cdp", url=cdp_url.split("?")[0][:60])
         return BrowserProfile(cdp_url=cdp_url, keep_alive=True,
                               viewport=dict(zip(("width", "height"), live_view.viewport_size())))
 
     # Local stealth profile
-    resolved_dir = str(_STEALTH_USER_DATA_DIR.resolve())
+    folder = _profile_dir()
+    resolved_dir = str(folder)
+    for proc in list(_chromes):
+        await _stop_chrome(proc)                          # one local browser at a time
     try:
-        _STEALTH_USER_DATA_DIR.mkdir(parents=True, exist_ok=True)
-        # Kill any zombie Chrome processes still holding the user data dir
-        _kill_zombie_chrome(resolved_dir)
-        # Clean up stale lock files to prevent Chrome startup delay
+        folder.mkdir(parents=True, exist_ok=True)
+        # a Chrome left over from a crashed run still holds the profile (never while a scout's browser is open)
+        await asyncio.to_thread(kill_leftover_chrome, folder if side_browsers else None)
         for lock_name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
-            lock_file = _STEALTH_USER_DATA_DIR / lock_name
-            if lock_file.exists() or lock_file.is_symlink():
-                try:
-                    lock_file.unlink()
-                except Exception:
-                    pass
-    except Exception:
-        pass
+            (folder / lock_name).unlink(missing_ok=True)
+    except OSError as exc:
+        log.warning("browser_profile_not_clean", error=str(exc)[:160])
 
     show = bool(getattr(settings, "browser_show_window", False))
     mode = (getattr(settings, "browser_window_mode", "auto") or "auto").lower()    # auto | offscreen | headless | window
@@ -226,7 +248,7 @@ async def _build_stealth_profile(settings: Settings, sess: Optional["ApplySessio
     if exe:
         # Started by us, not by browser-use: browser-use copies a real Chrome's profile to a throw-away temp folder
         # (so cookies and logins would never stick) and forces its own window position.
-        url = await _launch_chrome(exe, resolved_dir, mode, w, h)
+        url = await _launch_chrome(exe, resolved_dir, mode, w, h, sess)
         if url:
             return BrowserProfile(cdp_url=url, keep_alive=True, viewport={"width": w, "height": h})
     log.info("browser_profile_bundled", mode=mode)
@@ -244,26 +266,26 @@ async def _build_stealth_profile(settings: Settings, sess: Optional["ApplySessio
     )
 
 
-_chrome_proc: Any = None          # the Chrome we started (one browser at a time)
+_chromes: dict[Any, str] = {}               # Chrome processes we started ourselves -> their debugging address
+side_browsers: dict[int, Any] = {}          # open Company Scout browsers (agents/career_scout.py), so shutdown ends them too
 
 
-async def _launch_chrome(exe: str, user_data_dir: str, mode: str, w: int, h: int) -> Optional[str]:
+async def _launch_chrome(exe: str, user_data_dir: str, mode: str, w: int, h: int, sess: "ApplySession") -> Optional[str]:
     """Start the installed Chrome with a debugging port and return its CDP address (None if it would not start)."""
     import socket
     import subprocess
     import httpx
-    global _chrome_proc
-    await _stop_own_chrome()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    major = _chrome_major(exe)
+    major = await asyncio.to_thread(_chrome_major, exe)
     args = [exe, f"--remote-debugging-port={port}", f"--user-data-dir={user_data_dir}",
             "--no-first-run", "--no-default-browser-check", "--disable-blink-features=AutomationControlled",
             "--disable-popup-blocking", "--hide-crash-restore-bubble", "--disable-session-crashed-bubble",
             # keep rendering while nobody looks at the window, so the live view never freezes
             "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
             "--disable-features=CalculateNativeWinOcclusion,Translate,MediaRouter,OptimizationHints",
+            "--disable-component-update", "--disk-cache-size=50000000",        # keep the saved profile small
             f"--lang={os.getenv('BROWSER_LANG', 'en-IN')}"]
     if mode == "headless":
         args += ["--headless=new", f"--window-size={w},{h}"]
@@ -282,14 +304,16 @@ async def _launch_chrome(exe: str, user_data_dir: str, mode: str, w: int, h: int
     args.append("about:blank")
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
-        _chrome_proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
     except OSError as exc:
         log.warning("chrome_launch_failed", error=str(exc)[:160])
         return None
     base = f"http://127.0.0.1:{port}"
+    _chromes[proc] = base
+    sess.chrome = proc                   # from here on closing the session (also a stop during the start) ends it
     async with httpx.AsyncClient(timeout=2) as client:
         for _ in range(60):
-            if _chrome_proc.poll() is not None:
+            if proc.poll() is not None:
                 break
             try:
                 r = await client.get(base + "/json/version")
@@ -299,50 +323,101 @@ async def _launch_chrome(exe: str, user_data_dir: str, mode: str, w: int, h: int
             except httpx.HTTPError:
                 pass
             await asyncio.sleep(0.25)
-    log.warning("chrome_no_debug_port", exited=_chrome_proc.poll() is not None)
-    await _stop_own_chrome()
+    log.warning("chrome_no_debug_port", exited=proc.poll() is not None)
+    await _stop_chrome(proc)
     return None
 
 
-async def _stop_own_chrome() -> None:
-    global _chrome_proc
-    proc, _chrome_proc = _chrome_proc, None
-    if proc is None or proc.poll() is not None:
-        return
-    proc.terminate()
-    for _ in range(20):
+async def _exited(proc: Any, seconds: float) -> bool:
+    for _ in range(int(seconds * 10)):
         if proc.poll() is not None:
-            return
+            return True
         await asyncio.sleep(0.1)
-    proc.kill()
+    return proc.poll() is not None
 
 
-def _kill_zombie_chrome(user_data_dir: str) -> None:
-    """Kill any Chrome processes still holding the given user_data_dir.
+async def _stop_chrome(proc: Any) -> None:
+    """End a Chrome we started. Asked to quit first: ending the process at once loses its newest cookies and logins."""
+    import httpx
+    from cdp_use.client import CDPClient
 
-    On Windows, Chrome locks the user data dir while running. If a previous
-    browser-use session crashed or wasn't cleaned up, the zombie Chrome
-    blocks the new launch from binding to the profile, causing a 60s CDP
-    timeout.
-    """
+    async def ask() -> None:
+        async with httpx.AsyncClient(timeout=2) as http:
+            client = CDPClient((await http.get(_chromes.get(proc, "") + "/json/version")).json()["webSocketDebuggerUrl"])
+        await client.start()
+        try:
+            await client.send.Browser.close()
+        finally:
+            await client.stop()
+
+    if proc.poll() is None:
+        try:
+            await asyncio.wait_for(ask(), 4)
+        except Exception as exc:
+            log.debug("chrome_quit_not_answered", error=str(exc)[:120])
+        if not await _exited(proc, 4):
+            proc.terminate()
+            if not await _exited(proc, 2):
+                proc.kill()
+                await _exited(proc, 2)
+    _chromes.pop(proc, None)
+
+
+def _remove_folders(folders: list[Path]) -> None:
+    import shutil
+    for folder in folders:
+        for _ in range(4):                     # Windows: files stay locked for a moment after Chrome ends
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists():
+                break
+            time.sleep(0.5)
+
+
+async def kill_browser(bs: Any) -> None:
+    """Disconnect from a browser; end the process and delete the throw-away folders browser-use made for it.
+    A browser reached by address (cdp_url) is only disconnected: it is not ours to end."""
+    watchdog = getattr(bs, "_local_browser_watchdog", None)
+    try:
+        await asyncio.wait_for(bs.kill(), timeout=15)
+    except Exception as exc:
+        log.warning("browser_close_failed", error=f"{type(exc).__name__} {exc}"[:160])
+    proc = getattr(watchdog, "_subprocess", None)       # still set only when browser-use did not get to end it
+    if proc is not None:
+        try:
+            proc.kill()
+        except Exception:                               # already gone
+            pass
+    profile = bs.browser_profile
+    made = [Path(p) for p in (profile.user_data_dir, profile.downloads_path)
+            if p and Path(p).name.startswith(("browser-use-user-data-dir-", "browser-use-downloads-"))]
+    await asyncio.to_thread(_remove_folders, made)
+
+
+def kill_leftover_chrome(folder: Optional[Path] = None) -> None:
+    """End Chromes that a crashed run of this app left behind (they lock the profile and hold memory). Matched by the
+    profile folder on their command line, which is inside this app's data folder: the user's own Chrome never matches.
+    folder: only that profile; None: every profile of this app, when none of its browsers is open."""
     try:
         import psutil
-        normalized = os.path.normcase(os.path.normpath(user_data_dir))
-        for proc in psutil.process_iter(["name", "cmdline"]):
+        target = os.path.normcase(str(folder or _STEALTH_USER_DATA_DIR.resolve()))
+        ended = []
+        for proc in psutil.process_iter(["name"]):
+            if not re.search("chrom|msedge", (proc.info["name"] or "").lower()):
+                continue
             try:
-                if proc.info["name"] and proc.info["name"].lower() in ("chrome.exe", "chromium.exe"):
-                    cmdline = proc.info.get("cmdline") or []
-                    for arg in cmdline:
-                        if arg.startswith("--user-data-dir="):
-                            proc_dir = os.path.normcase(os.path.normpath(arg.split("=", 1)[1]))
-                            if proc_dir == normalized:
-                                log.info("killing_zombie_chrome", pid=proc.pid)
-                                proc.kill()
-                                break
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                pass
+                own = next((a.split("=", 1)[1] for a in proc.cmdline() if a.startswith("--user-data-dir=")), "")
+                own = os.path.normcase(os.path.normpath(own)) if own else ""
+                if own == target or (folder is None and own.startswith(target + os.sep)):
+                    log.info("leftover_chrome_ended", pid=proc.pid)
+                    proc.kill()
+                    ended.append(proc)
+            except psutil.Error:
+                continue
+        psutil.wait_procs(ended, timeout=5)              # the profile stays locked until they are really gone
+        if folder is None:
+            _remove_folders(list(_STEALTH_USER_DATA_DIR.glob("browser-use-user-data-dir-*")))
     except Exception as exc:
-        log.warning("zombie_chrome_cleanup_error", error=str(exc))
+        log.warning("leftover_chrome_cleanup_failed", error=str(exc)[:160])
 
 
 # ---------------------------------------------------------------------------
@@ -353,9 +428,7 @@ def _kill_zombie_chrome(user_data_dir: str) -> None:
 # screencast (agents/live_view.py). After the agent finishes, stops or needs
 # help, the browser stays open so the user can take over, continue or close it.
 
-import time
 from datetime import datetime, timezone
-from typing import Optional
 from urllib.parse import urlparse
 
 from jobhunterx.agents import browser_worker, live_view
@@ -379,6 +452,15 @@ class ApplySession:
         self.browser_session: Any = None
         self.screencast: Optional[live_view.Screencast] = None
         self.cloud: Optional[dict] = None     # a Browser Use cloud browser: {id, key, liveUrl}
+        self.chrome: Any = None               # the Chrome process we started for it
+        self.uses_cloud = False               # this run goes to a cloud browser (known before it has started)
+        self.external = False                 # this run is in a Chrome we did not start (BROWSER_CDP_URL)
+        self.wrapping_up = False              # the agent is done, its result is being saved: do not cancel
+        self.touched = time.monotonic()       # last moment the agent worked or the user clicked / typed
+        self.watcher: Optional[asyncio.Task] = None
+        self._save_lock = threading.Lock()
+        self._unsaved: Optional[dict] = None
+        self._saving = False
         self.task: Optional[asyncio.Task] = None
         self.files: dict[str, str] = {}
         self.profile: dict = {}
@@ -391,8 +473,9 @@ class ApplySession:
         }
 
     def snapshot(self) -> dict:
-        snap = dict(self.data)
-        snap["steps"] = self.data["steps"][-80:]
+        snap = dict(self.data)                # copies: the browser thread keeps changing the originals
+        snap["steps"] = [dict(s) for s in self.data["steps"][-80:]]
+        snap["kit"] = {k: dict(v) for k, v in self.data["kit"].items()}
         return snap
 
     def update(self, **changes: Any) -> None:
@@ -404,8 +487,26 @@ class ApplySession:
         snap = self.snapshot()
         live_view.broadcast_event({"type": "apply.session", "job_id": snap["job_id"], "person_id": snap.get("person_id"),
                                    "data": {"session": snap}})
+        with self._save_lock:
+            self._unsaved = snap
+            if self._saving:
+                return
+            self._saving = live_view._on_main(self._save())
+
+    async def _save(self) -> None:
+        """One save at a time, always the newest state: parallel saves could finish out of order and leave
+        "running" in the database for an application that had already ended."""
         from jobhunterx import storage
-        live_view._on_main(storage.save_apply_session(snap))
+        while True:
+            with self._save_lock:
+                snap, self._unsaved = self._unsaved, None
+                if snap is None:
+                    self._saving = False
+                    return
+            try:
+                await storage.save_apply_session(snap)
+            except Exception as exc:
+                log.warning("apply_session_not_saved", job_id=snap["job_id"], error=str(exc)[:160])
 
 
 def get_session(job_id: str) -> Optional[ApplySession]:
@@ -429,7 +530,7 @@ def busy_for(user_id: Optional[str]) -> bool:
     A Browser Use cloud browser runs elsewhere and never waits for anyone."""
     if browser_use_key():
         return False
-    return any(_alive(s) and not s.cloud and s.data.get("user_id") != user_id for s in _sessions.values())
+    return any(_open(s) and not s.uses_cloud and s.data.get("user_id") != user_id for s in _sessions.values())
 
 
 def busy_message() -> str:
@@ -554,17 +655,28 @@ async def _stop_cloud_browser(cloud: dict) -> None:
     import httpx
     if not cloud or not cloud.get("id") or not cloud.get("key"):
         return
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            await client.patch(f"{BU_API}/{cloud['id']}", headers={"X-Browser-Use-API-Key": cloud["key"]},
-                               json={"action": "stop"})
-    except Exception as exc:
-        log.debug("cloud_browser_stop_failed", error=str(exc)[:120])
+    for attempt in (1, 2):
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                r = await client.patch(f"{BU_API}/{cloud['id']}", headers={"X-Browser-Use-API-Key": cloud["key"]},
+                                       json={"action": "stop"})
+            if r.status_code < 500:
+                return
+            error = f"HTTP {r.status_code}"
+        except httpx.HTTPError as exc:
+            error = type(exc).__name__
+        log.warning("cloud_browser_stop_failed", attempt=attempt, error=error)
 
 
 def _alive(sess: ApplySession) -> bool:
+    """The browser is connected (or browser-use is reconnecting to it). A Chrome that crashed or was closed is not."""
     bs = sess.browser_session
-    return bool(bs is not None and getattr(bs, "_cdp_client_root", None) is not None)
+    return bool(bs is not None and (bs.is_cdp_connected or bs.is_reconnecting))
+
+
+def _open(sess: ApplySession) -> bool:
+    """It has a browser, or is getting one right now."""
+    return _alive(sess) or bool(sess.task is not None and not sess.task.done())
 
 
 # ---------------------------------------------------------------------------- readable steps
@@ -608,7 +720,7 @@ def describe_action(name: str, params: dict, state: Any) -> str:
         return f"Open {_host(str(p.get('url', '')))}"
     if name == "click":
         return f"Click “{lbl}”" if idx is not None else "Click on the page"
-    if name == "input":
+    if name in ("input", "fill_field"):
         text = str(p.get("text", ""))
         shown = "••••" if any(w in lbl.lower() for w in ("password", "otp", "code")) else (text if len(text) <= 40 else text[:37] + "…")
         return f"Type “{shown}” into {lbl}"
@@ -616,8 +728,8 @@ def describe_action(name: str, params: dict, state: Any) -> str:
         return f"Upload {Path(str(p.get('path', 'file'))).name}"
     if name in ("upload_document", "attach_with_button"):
         return f"Attach the {str(p.get('kind', 'file')).replace('_', ' ')}"
-    if name == "check_required_fields":
-        return "Check every required field is filled"
+    if name == "read_form":
+        return "Check what the form shows and what is still empty"
     if name == "select_dropdown":
         return f"Choose “{p.get('text', '')}” in {lbl}"
     if name == "choose_option":
@@ -652,8 +764,6 @@ def describe_action(name: str, params: dict, state: Any) -> str:
         return "Wait for the security check to clear"
     if name == "prefill_basic_fields":
         return "Fill name, email, phone and profile links"
-    if name == "get_email_otp":
-        return "Read the verification code from email"
     return name.replace("_", " ").capitalize()
 
 
@@ -673,8 +783,7 @@ def _actions_of(model_output: Any, state: Any) -> list[str]:
 
 # ---------------------------------------------------------------------------- building blocks
 
-# Kilo free models for the browser agent (re-checked 8 Dec 2026 against Kilo's live model list). Nemotron 3 Super 120B and
-# Laguna S 2.1 were removed by Kilo (404); Nemotron 3 Ultra (the same model the NIM list leads with) and Lightning replace them.
+# Kilo free models that did well as the browser agent; those Kilo removed are skipped and tested new ones follow (_build_llms).
 # Nemotron 3 Nano Omni stays out: it returned no choices for agent-style prompts in Oct 2026.
 _KILO_BROWSER = ["nvidia/nemotron-3-ultra-550b-a55b:free", "kilo-auto/free", "nvidia/nemotron-3.5-super-vl:free",
                  "nvidia/nemotron-3.5-lightning:free"]
@@ -763,6 +872,8 @@ class _LLMChain:
                  if not M.resting(mid) and not M.key_rejected(M.provider_of(mid))] or self._links
         last: Optional[Exception] = None
         for mid, llm in ready:
+            if last and M.resting(mid):        # the failure before this one rested the whole provider
+                continue
             self._cur = llm
             try:
                 out = await llm.ainvoke(messages, output_format, **kwargs)
@@ -805,7 +916,9 @@ def _build_llms() -> tuple[Any, Any]:
     if nim_key:                          # a keyed 40 requests/minute pool: ahead of the shared free ones
         links += [(f"nim/{m}", _free_llm("nvidia", m, nim_key)) for m in _NIM_BROWSER]
     if kilo_key:
-        links += [(f"kilo/{m}", _free_llm("kilo", m, kilo_key)) for m in _KILO_BROWSER]
+        links += [(f"kilo/{m}", _free_llm("kilo", m, kilo_key))
+                  for m in [*(m for m in _KILO_BROWSER if M.is_listed(f"kilo/{m}") is not False),
+                            *(m.split("/", 1)[1] for m in M.kilo_new_models())]]
     if groq_key and ChatGroq is not None:
         links.append(("groq/openai/gpt-oss-120b", ChatGroq(model="openai/gpt-oss-120b", api_key=groq_key, temperature=0.2, max_retries=1)))
     if mistral_key and ChatMistral is not None:
@@ -846,16 +959,108 @@ _CHECKBOX_JS = """function(want, act) {
 }"""
 
 
-async def _checkbox_js(browser_session: Any, node: Any, want: bool, act: bool) -> dict:
+_VALUE_JS = """function () {
+  if (this.isContentEditable) return (this.innerText || '').trim();
+  return 'value' in this ? String(this.value == null ? '' : this.value) : null;
+}"""
+
+# React / Vue / Angular inputs keep their own copy of the value and sometimes drop typed keys: set it through the native
+# setter and tell the framework, so the form holds what was typed. The box's own length limit still counts.
+_NATIVE_SET_JS = """function (text) {
+  if (this.maxLength > 0) text = text.slice(0, this.maxLength);
+  if (this.isContentEditable) this.innerText = text;
+  else {
+    const proto = this.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, text);
+  }
+  for (const t of ['input', 'change', 'blur']) this.dispatchEvent(new Event(t, { bubbles: true }));
+}"""
+
+
+async def _call_on_node(browser_session: Any, node: Any, fn: str, *args: Any) -> Any:
+    """Run a JavaScript function with `this` = the element (in its own frame). None when the element is gone."""
     cdp = await browser_session.cdp_client_for_node(node)
     res = await cdp.cdp_client.send.DOM.resolveNode(params={"backendNodeId": node.backend_node_id}, session_id=cdp.session_id)
     obj = (res.get("object") or {}).get("objectId")
     if not obj:
-        return {"found": False, "state": None}
+        return None
     out = await cdp.cdp_client.send.Runtime.callFunctionOn(
-        params={"objectId": obj, "functionDeclaration": _CHECKBOX_JS, "returnByValue": True,
-                "arguments": [{"value": bool(want)}, {"value": bool(act)}]}, session_id=cdp.session_id)
-    return (out.get("result") or {}).get("value") or {"found": False, "state": None}
+        params={"objectId": obj, "functionDeclaration": fn, "returnByValue": True,
+                "arguments": [{"value": a} for a in args]}, session_id=cdp.session_id)
+    return (out.get("result") or {}).get("value")
+
+
+def _same_value(shown: str, wanted: str) -> bool:
+    """Equal for a form: case and spacing aside; for a pure number (phone, amount) the same digits in any format."""
+    a, b = " ".join((shown or "").split()).lower(), " ".join((wanted or "").split()).lower()
+    if a == b:
+        return True
+    if any(c.isalpha() for c in a + b):
+        return False
+    da, db_ = re.sub(r"\D", "", a), re.sub(r"\D", "", b)
+    return len(db_) >= 6 and da.endswith(db_)
+
+
+async def _fill_field(browser_session: Any, index: int, text: str) -> Any:
+    """Type a value into a text box once and check that the box really shows it."""
+    from browser_use import ActionResult
+    from browser_use.browser.events import TypeTextEvent
+    try:
+        node = await browser_session.get_element_by_index(index)
+        if node is None:
+            return ActionResult(error=f"Element {index} is not on the page any more — look at the page again and use its new index.")
+        attrs = node.attributes or {}
+        kind = (attrs.get("type") or "").lower()
+        if kind == "file":
+            return ActionResult(error=f"Element {index} is a file upload box — use upload_document.")
+        if kind in ("checkbox", "radio"):
+            return ActionResult(error=f"Element {index} is a {kind} — use set_checkbox or set_checkbox_by_text.")
+        if (node.tag_name or "").lower() == "select":
+            return ActionResult(error=f"Element {index} is a dropdown — use choose_option.")
+        before = await _call_on_node(browser_session, node, _VALUE_JS)
+        if before and text and _same_value(before, text):
+            return ActionResult(extracted_content=f"Field {index} already shows “{before[:80]}” — nothing to do, move on.")
+        ev = browser_session.event_bus.dispatch(TypeTextEvent(node=node, text=text, clear=True))
+        await ev
+        await ev.event_result(raise_if_any=True, raise_if_none=False)
+        shown = await _call_on_node(browser_session, node, _VALUE_JS)
+        if shown is not None and not _same_value(shown, text):
+            await _call_on_node(browser_session, node, _NATIVE_SET_JS, text)
+            shown = await _call_on_node(browser_session, node, _VALUE_JS)
+        if shown is None:
+            return ActionResult(extracted_content=f"Typed into field {index}.")
+        if not _same_value(shown, text):
+            return ActionResult(error=f"Field {index} shows “{shown[:60]}” instead. A dropdown / autocomplete needs "
+                                      "choose_option; if the page only changed the format, move on.")
+        pick = " It has a suggestion list: use choose_option so a suggestion is really chosen." \
+            if attrs.get("role") == "combobox" or attrs.get("aria-autocomplete") not in (None, "", "none") else ""
+        return ActionResult(extracted_content=f"Field {index} now shows “{shown[:80]}”.{pick}")
+    except Exception as exc:
+        return ActionResult(error=f"Field {index}: {str(exc)[:160]}")
+
+
+async def _read_form(browser_session: Any) -> Any:
+    """The whole form at a glance: what every field shows, which required ones are empty, and the page's errors."""
+    from browser_use import ActionResult
+    fields, errors = await form_frames.read_form(browser_session)
+    empty = list(dict.fromkeys(f["label"] for f in fields if f["required"] and f["empty"]))
+    if not fields:
+        head = "No form fields on this page."
+    elif empty:
+        head = "Still empty (required): " + "; ".join(empty[:15]) + ". Fill them before submitting."
+    else:
+        head = "Every required field is filled."
+    if errors:
+        head += " Messages on the page: " + " | ".join(errors[:6])
+    lines = [f"- {f['label']} [{f['kind']}] {f['shows']}" + (" (required)" if f["required"] else "")
+             + (" (the page marks it as wrong)" if f["invalid"] else "") for f in fields[:90]]
+    # the full list is shown once, only the summary stays in the agent's memory
+    return ActionResult(extracted_content="\n".join([head, *lines]), include_extracted_content_only_once=True,
+                        long_term_memory=head)
+
+
+async def _checkbox_js(browser_session: Any, node: Any, want: bool, act: bool) -> dict:
+    return await _call_on_node(browser_session, node, _CHECKBOX_JS, bool(want), bool(act)) or {"found": False, "state": None}
 
 
 async def _set_checkbox(browser_session: Any, index: int, checked: bool) -> Any:
@@ -906,7 +1111,7 @@ _CHECKBOX_BY_TEXT_JS = """(text, want) => {
     }
     for (const el of d.querySelectorAll('[role=checkbox],[role=radio],[role=switch]')) {
       const lb = el.getAttribute('aria-labelledby');
-      const s = norm((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (lb && d.getElementById(lb) ? d.getElementById(lb).innerText : ''));
+      const s = norm((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (((lb && d.getElementById && d.getElementById(lb)) || {}).innerText || ''));
       if (s.includes(t)) cands.push({ kind: 'aria', el, exact: s === t, len: s.length });
     }
   }
@@ -1556,7 +1761,9 @@ async def _choose_option(browser_session: Any, index: int, value: str, search: s
 
 def _build_tools(profile: Optional[dict] = None, files: Optional[dict] = None) -> Any:
     from browser_use import ActionResult, Controller
-    controller = Controller()
+    # the library's `input` (clear with empty text, then append) made two actions per field, again and again, and its
+    # `upload_file` only takes a plain file box: fill_field and upload_document replace them
+    controller = Controller(exclude_actions=["input", "upload_file"])
     files = files or {}
 
     def _path(kind: str) -> str:
@@ -1564,7 +1771,7 @@ def _build_tools(profile: Optional[dict] = None, files: Optional[dict] = None) -
 
     @controller.action("Upload the candidate's RESUME, COVER LETTER or CV to the form — kind = 'resume', 'cover_letter' or "
                        "'cv'. It finds the right file field itself, also inside embedded frames and custom upload widgets, "
-                       "and checks the page took the file. Use this for every upload (not upload_file).")
+                       "and checks the page took the file. Use this for every upload.")
     async def upload_document(kind: str, browser_session) -> ActionResult:
         path = _path(kind)
         if not path:
@@ -1595,14 +1802,16 @@ def _build_tools(profile: Optional[dict] = None, files: Optional[dict] = None) -
             return ActionResult(extracted_content=f"{kind.replace('_', ' ').capitalize()} {msg}.")
         return ActionResult(error=f"{kind.replace('_', ' ').capitalize()} not attached: {msg}.")
 
-    @controller.action("List the REQUIRED fields of the form that are still empty (also in embedded frames and custom "
-                       "widgets, including file uploads). Use it before pressing Submit.")
-    async def check_required_fields(browser_session) -> ActionResult:
-        empty = await form_frames.empty_required(browser_session)
-        if not empty:
-            return ActionResult(extracted_content="Every required field is filled.")
-        return ActionResult(extracted_content="Still empty (required): " + "; ".join(empty[:15]) +
-                                              ". Fill them before submitting.")
+    @controller.action("Type a value into a text box / text area by its index. It clears the box itself, types, and tells "
+                       "you what the box shows. Give the whole value in one call. If the box already shows the value it "
+                       "does nothing: move on.")
+    async def fill_field(index: int, text: str, browser_session) -> ActionResult:
+        return await _fill_field(browser_session, index, text)
+
+    @controller.action("List every field of the form (also in embedded frames and custom widgets) with what it shows now, "
+                       "and which REQUIRED ones are still empty. Use it before pressing Submit, and after an error message.")
+    async def read_form(browser_session) -> ActionResult:
+        return await _read_form(browser_session)
 
     @controller.action("Wait for a security check (Cloudflare 'Just a moment', Turnstile, 'I'm not a robot' box) to clear; "
                        "clicks the checkbox once if there is one. Use this BEFORE reporting CAPTCHA_DETECTED.")
@@ -1633,76 +1842,6 @@ def _build_tools(profile: Optional[dict] = None, files: Optional[dict] = None) -
                        "(custom-styled boxes are often hidden) or set_checkbox could not find it.")
     async def set_checkbox_by_text(text: str, checked: bool, browser_session) -> ActionResult:
         return await _set_checkbox_by_text(browser_session, text, checked)
-
-    @controller.action("Read verification code from email and return it")
-    async def get_email_otp(email_address: str, sender_filter: str = "", timeout_seconds: int = 30) -> ActionResult:
-        """Retrieve an OTP/verification code from the candidate's email inbox.
-
-        Uses IMAP to poll for new emails matching the sender filter,
-        extracts the 4-8 digit code, and returns it.
-
-        Args:
-            email_address: The email address to check
-            sender_filter: Optional sender email/domain to filter by
-            timeout_seconds: How long to wait for the OTP email
-        """
-        import email
-        import imaplib
-        import re
-        import time as _time
-
-        try:
-            settings = get_settings()
-            imap_host = "imap.gmail.com"
-            email_pass = getattr(settings, "email_app_password", None)
-
-            if not email_pass:
-                return ActionResult(error="Email app password not configured. Set EMAIL_APP_PASSWORD in .env")
-
-            otp_pattern = re.compile(r'(?<!\d)(\d{4,8})(?!\d)')
-            deadline = _time.time() + timeout_seconds
-
-            while _time.time() < deadline:
-                try:
-                    with imaplib.IMAP4_SSL(imap_host) as conn:
-                        conn.login(email_address, email_pass)
-                        conn.select("INBOX")
-
-                        criteria = ['UNSEEN']
-                        if sender_filter:
-                            criteria.append(f'FROM "{sender_filter}"')
-                        search_str = '(' + ' '.join(criteria) + ')'
-                        _, msg_ids = conn.search(None, search_str)
-
-                        if msg_ids[0]:
-                            latest_id = msg_ids[0].split()[-1]
-                            _, data = conn.fetch(latest_id, '(RFC822)')
-                            msg = email.message_from_bytes(data[0][1])
-
-                            body = ""
-                            if msg.is_multipart():
-                                for part in msg.walk():
-                                    if part.get_content_type() == "text/plain":
-                                        payload = part.get_payload(decode=True)
-                                        if payload:
-                                            body = payload.decode(errors="ignore")
-                                        break
-                            else:
-                                payload = msg.get_payload(decode=True)
-                                if payload:
-                                    body = payload.decode(errors="ignore")
-
-                            match = otp_pattern.search(body)
-                            if match:
-                                return ActionResult(extracted_content=f"OTP_CODE:{match.group(1)}")
-                except Exception:
-                    pass
-                _time.sleep(2)
-
-            return ActionResult(error=f"OTP not received within {timeout_seconds}s")
-        except Exception as exc:
-            return ActionResult(error=f"Email OTP error: {str(exc)}")
-
 
     return controller
 
@@ -1891,7 +2030,9 @@ RULES = """SAFETY RULES (they override every other rule):
 
 SPEED RULES:
 - Keep your thinking to one short sentence per step. Act directly.
-- One field at a time: fill it, then read what the page shows to confirm it took (fix it once if not).
+- Text boxes: `fill_field` with the index and the whole value, one call per box (there is no `input` action here). It
+  clears the box, types and tells you what the box shows. Several boxes of one page can go in the same step.
+- When a result says a field shows the value, that field is done. Never re-type it or redo a step that worked.
 - Dropdowns, selects and autocomplete boxes always go through `choose_option`. Do not retype fields that already show
   the right value.
 
@@ -1907,12 +2048,12 @@ BASIC RULES:
 5. For education and work experience fields, use the detailed history provided above (see EDUCATION and PHONE rules below).
 6. Upload files with `upload_document` (kind = 'resume' / 'cover_letter' / 'cv'); it finds the field itself, also in
    embedded frames and custom widgets. If it says the field was not found, use `attach_with_button` with the index of the
-   field's Attach / Upload button. Do not use upload_file.
+   field's Attach / Upload button.
    - Resume / CV / "Resume/CV" upload → kind 'resume' (one page, tailored to this job).
    - Cover letter upload → kind 'cover_letter'. If there is a cover letter text box instead, paste a short version of it.
    - Only if the form has a SEPARATE field that explicitly asks for a full / detailed CV in addition to the resume → 'cv'.
-7. Before pressing Submit, call `check_required_fields` and fill everything it lists (scroll the whole form: questions
-   further down count too). Repeat until it says every required field is filled.
+7. Before pressing Submit, and after an error message, call `read_form`: it lists every field of the whole form with what
+   it shows. Fill the required ones it says are still empty and correct wrong values, then check once more.
 8. NEVER submit without the resume attached when the form has a resume field. If the resume cannot be attached after
    upload_document and attach_with_button, STOP and report "TOO_COMPLEX: resume upload needs a person" — do not submit.
 9. Click the Submit/Apply button, then report the final status: SUCCESS or the reason for stopping.
@@ -1969,8 +2110,8 @@ the calling code of the home country):
 - If the form has a SEPARATE country-code picker or prefix box (a flag, a "+code" dropdown, "Country code" field), set it
   with `choose_option` (value = the calling code, or the home country's name) and type ONLY the national number,
   WITHOUT the code.
-- If the field already shows the calling code inside or beside the input, type only the national number, with
-  clear=false if the code is part of the box's own text.
+- If the calling code is shown beside the box, type only the national number. If the code is text inside the box itself,
+  type the code and the number together (`fill_field` clears the box first).
 - If it is a single plain phone field with no country code shown, type the full international number (+code, then the
   national number).
 - Never type the country code twice, no extra leading 0 after the code, and never a different country's code.
@@ -2007,7 +2148,7 @@ ERROR DETECTION — STOP AND REPORT:
 - If you see an OTP/MFA prompt, STOP and report "MFA_REQUIRED".
 - If the form is too complex to fill automatically, STOP and report "TOO_COMPLEX".
 
-FINAL CHECK before pressing Submit: `check_required_fields` says everything is filled, the resume is attached, and every
+FINAL CHECK before pressing Submit: `read_form` says everything is filled, the resume is attached, and every
 answer is true to the candidate data above (no inflated experience). Then submit and report SUCCESS or the stop reason."""
 
 
@@ -2047,45 +2188,117 @@ async def _wait_cdp_ready(cdp_url: str, seconds: float = 40) -> None:
 async def _open_browser(settings: Settings, sess: ApplySession) -> Any:
     """Start and connect the browser before the agent runs, with one fresh retry. Returns a started BrowserSession."""
     from browser_use import BrowserSession
-    last: Optional[BaseException] = None
+    last: Optional[Exception] = None
     for attempt in (1, 2):
-        profile = await _build_stealth_profile(settings, sess)
-        if getattr(profile, "cdp_url", None):
-            await _wait_cdp_ready(profile.cdp_url)
-        bs = BrowserSession(browser_profile=profile)
+        bs = None
         try:
+            profile = await _build_stealth_profile(settings, sess)
+            if profile.cdp_url:
+                await _wait_cdp_ready(profile.cdp_url)
+            bs = sess.browser_session = BrowserSession(browser_profile=profile)
             await asyncio.wait_for(bs.start(), timeout=150)
             return bs
-        except Exception as exc:              # TimeoutError, CDP connection refused, browser exited, ...
-            last = exc
+        except BaseException as exc:          # also a stop while it starts: nothing half-open may stay behind
+            await _dispose(sess)
+            if bs is None or not isinstance(exc, Exception):
+                raise
+            last = exc                        # TimeoutError, CDP connection refused, browser exited, ...
             log.warning("browser_start_failed", attempt=attempt, error=str(exc)[:200])
-            try:
-                await asyncio.wait_for(bs.kill(), timeout=15)
-            except Exception:
-                pass
-            if sess.cloud:
-                await _stop_cloud_browser(sess.cloud)
-                sess.cloud = None
-            await _stop_own_chrome()
     raise RuntimeError("The browser did not start in time (tried twice). "
                        f"Try again in a minute. Details: {str(last)[:160]}")
 
-async def _attach_live_view(sess: ApplySession, agent: Any) -> None:
-    for _ in range(240):
-        bs = getattr(agent, "browser_session", None)
-        if bs is not None and getattr(bs, "_cdp_client_root", None) is not None:
-            sess.browser_session = bs
-            if sess.screencast is None or sess.screencast.session is not bs:
-                if sess.screencast:
-                    await sess.screencast.stop()
-                sess.screencast = live_view.Screencast(bs, owner=sess.data.get("user_id"))
-            sess.screencast.start()
-            if sess.data["status"] == "launching":
-                sess.update(status="running", live=True, message="Filling in the application…")
-            else:
-                sess.update(live=True)
+
+async def _attach_live_view(sess: ApplySession) -> None:
+    bs = sess.browser_session
+    if sess.screencast is None or sess.screencast.session is not bs:
+        if sess.screencast:
+            await sess.screencast.stop()
+        sess.screencast = live_view.Screencast(bs, owner=sess.data.get("user_id"))
+    sess.screencast.start()
+    if sess.watcher is None or sess.watcher.done():
+        sess.watcher = asyncio.ensure_future(_watch(sess, bs))
+    if sess.data["status"] == "launching":
+        sess.update(status="running", live=True, message="Opening the application…")
+    else:
+        sess.update(live=True)
+
+
+_IDLE_AFTER_APPLIED = 120          # nothing left to do in it: long enough to read the confirmation page
+_IDLE_SHARED = 1800                # a cloud browser bills its owner; on a server the one browser blocks everyone else
+_GONE = "The browser was closed or crashed. Press Continue to start again from the last page."
+_IDLE = "The browser was closed after a while without activity. Press Continue to start again from the last page."
+_closing: set[asyncio.Task] = set()
+
+
+async def _watch(sess: ApplySession, bs: Any) -> None:
+    """Notices a browser that is gone (crashed, window closed, connection lost, cloud session ended) and closes one
+    nobody uses any more. Without it the application stayed "live" and kept the server's one browser forever."""
+    gone = 0
+    while sess.browser_session is bs:
+        await asyncio.sleep(3)
+        status = sess.data["status"]
+        if status == "preparing":
+            continue                          # Continue was pressed: the new run checks the browser itself
+        gone = 0 if _alive(sess) else gone + 1
+        if status in ("launching", "running", "stopping"):
+            sess.touched = time.monotonic()
+        limit = _IDLE_AFTER_APPLIED if status == "applied" else \
+            _IDLE_SHARED if sess.uses_cloud or sess.data.get("user_id") else None       # your own computer: stays open
+        why = _GONE if gone >= 3 else _IDLE if limit and time.monotonic() - sess.touched > limit else ""
+        if why:
+            task = asyncio.ensure_future(close(sess.data["job_id"], why))     # its own task: closing cancels this one
+            _closing.add(task)
+            task.add_done_callback(_closing.discard)
             return
-        await asyncio.sleep(0.5)
+        if not gone and status not in ("launching", "running", "stopping"):    # you are driving: remember your page
+            try:
+                url = await bs.get_current_page_url()
+            except Exception:
+                continue
+            if url.startswith("http") and url != sess.data["url"]:
+                sess.update(url=url)
+
+
+async def _dispose(sess: ApplySession) -> None:
+    """Let go of everything this application's browser holds. Safe to call twice."""
+    watcher, sess.watcher = sess.watcher, None
+    cast, sess.screencast = sess.screencast, None
+    bs, sess.browser_session = sess.browser_session, None
+    cloud, sess.cloud = sess.cloud, None
+    chrome, sess.chrome = sess.chrome, None
+    if watcher is not None:
+        watcher.cancel()
+    if cast is not None:
+        await cast.stop()
+    if bs is not None:
+        await kill_browser(bs)
+    if cloud:
+        await _stop_cloud_browser(cloud)      # stops the user's Browser Use billing for it
+    if chrome is not None:
+        await _stop_chrome(chrome)
+
+
+async def _end_task(sess: ApplySession) -> None:
+    """Stop the agent's run now — unless it has finished and is only saving its result."""
+    task = sess.task
+    if task is None or task.done():
+        return
+    if not sess.wrapping_up:
+        if sess.agent is not None:
+            sess.agent.stop()
+        task.cancel()
+    await asyncio.wait({task}, timeout=20)
+
+
+async def _park(sess: ApplySession, hitl: HITLType = HITLType.STOPPED) -> None:
+    """An unfinished application stays in Interventions until it is submitted or dismissed."""
+    job_id = sess.data["job_id"]
+    await db.update_job(job_id, status="needs_attention")
+    try:
+        await db.open_intervention(job_id=job_id, hitl_type=hitl.value, url=sess.data.get("url") or sess.job.get("apply_url", ""),
+                                   company=sess.job.get("company", ""), role=sess.job.get("role", ""))
+    except Exception as exc:
+        log.warning("intervention_create_failed", error=str(exc)[:160])
 
 
 def _verdict(text: str) -> Optional[HITLType]:
@@ -2110,6 +2323,77 @@ HELP_TEXT = {
 }
 
 
+_WHY_STOPPED = {
+    "sign_in": "the site asks to sign in or create an account before the application can go on",
+    "captcha": "a CAPTCHA, puzzle or 'verify you are human' check blocks the way",
+    "code": "a one-time or verification code is asked for",
+    "missing_answer": "the form waits for an answer, a file or a correction that only the applicant can give",
+    "job_closed": "the job is closed, expired, filled or no longer accepts applications",
+    "already_received": "the page confirms that an application was received or already exists",
+    "none": "none of these, or the page does not make it clear",
+}
+_WHY_HITL = {"sign_in": HITLType.LOGIN, "captcha": HITLType.CAPTCHA, "code": HITLType.MFA,
+             "missing_answer": HITLType.TOO_COMPLEX, "job_closed": HITLType.MANUAL_FORM, "already_received": HITLType.MANUAL_FORM}
+_WHY_NOTICE = {
+    "missing_answer": "The form needs an answer only you can give. Take over, fill it in, then press Continue.",
+    "job_closed": "The page says this job is closed or no longer takes applications. Check it before you spend more time on it.",
+    "already_received": "The page seems to say your application was already received. Check it: if so, press “I submitted it” "
+                        "instead of Continue, so it is not sent twice.",
+}
+_NOT_CONFIRMED = ("The agent says it submitted the application, but the page does not confirm it. Look at the page and your "
+                  "email: press “I submitted it” if it went through, or take over and finish it.")
+
+
+async def _judge_page(sess: ApplySession, questions: dict[str, dict]) -> dict[str, dict]:
+    """Typed answers about the page the agent ended on; {} when there is none (then the agent's own report stands).
+    Sent: the page's words, its error messages and the names of empty required fields. Never what a field holds."""
+    from jobhunterx.intelligence.decisions import decide
+    if not _alive(sess):
+        return {}
+
+    async def ask() -> Optional[dict]:
+        text = await form_frames.page_text(sess.browser_session)
+        if not text:
+            return None
+        fields, errors = await form_frames.read_form(sess.browser_session)
+        empty = list(dict.fromkeys(f["label"] for f in fields if f["required"] and f["empty"]))
+        state = (f"ERROR MESSAGES: {' | '.join(errors) or 'none'}\nREQUIRED FIELDS STILL EMPTY: {' | '.join(empty[:15]) or 'none'}\n"
+                 f"VISIBLE TEXT:\n{text}")[:9000]
+        # an error or a confirmation page may repeat the candidate's email, phone or a code
+        state = re.sub(r"\+?\d[\d\s()-]{2,}\d", "[number]", re.sub(r"\S+@\S+", "[email]", state))
+        return await decide("apply_end", "This is the page a browser agent ended on while applying to one job for a candidate.",
+                            state, questions, timeout=10, use_cache=False)
+    try:
+        return await asyncio.wait_for(ask(), 12) or {}       # Stop waits for this: it must stay short
+    except Exception as exc:
+        log.info("apply_end_not_judged", error=f"{type(exc).__name__} {exc}"[:120])
+        return {}
+
+
+async def _page_denies_submission(sess: ApplySession) -> bool:
+    """The agent reported SUCCESS: does the page clearly say otherwise?"""
+    from jobhunterx.intelligence.decisions import yes_no
+    a = await _judge_page(sess, {
+        "received": yes_no("Does the page confirm that the application was received or submitted (a thank-you or confirmation "
+                           "message, or the application listed as submitted)?"),
+        "unfinished": yes_no("Is an application form still on the page waiting to be completed or submitted, or did errors stop "
+                             "the submission?")})
+    if not {"received", "unfinished"} <= a.keys():
+        return False
+    # Both mistakes cost something: a false "applied" loses the job, a false doubt may send it twice. So only a near
+    # certain "no confirmation" (some sites just return to the job list) or a form that is almost surely still open and
+    # not confirmed overrules the agent; everything in between keeps its report.
+    received, unfinished = a["received"].get("noul", 0.5), a["unfinished"].get("noul", 0.5)
+    return received <= 0.05 or (unfinished >= 0.9 and received < 0.5)
+
+
+async def _why_stopped(sess: ApplySession) -> str:
+    """What the page itself shows as the reason (a key of _WHY_STOPPED), '' when unclear."""
+    from jobhunterx.intelligence.decisions import pick
+    a = (await _judge_page(sess, {"why": pick("What stops the application on this page?", _WHY_STOPPED)})).get("why") or {}
+    return a.get("choice", "") if a.get("confidence", 0) >= 0.8 and a.get("choice") != "none" else ""
+
+
 async def _run_agent(sess: ApplySession, continuing: bool) -> None:
     try:
         from browser_use import Agent
@@ -2121,6 +2405,9 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
     reuse = continuing and _alive(sess)
     start_url = None if reuse else (sess.data.get("url") if continuing and sess.data.get("url") else sess.job.get("apply_url"))
     sess.data["runs"] += 1
+    sess.wrapping_up = False
+    if not reuse:
+        await _dispose(sess)                  # a dead browser of the previous run
     sess.update(status="running" if reuse else "launching", control="agent", notice="", result="",
                 message="Continuing where it left off…" if continuing else "Starting a private browser…")
 
@@ -2128,6 +2415,7 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
         llm, fallback = _build_llms()
     except Exception as exc:
         sess.update(status="failed", message="Could not start the agent", notice=str(exc))
+        await db.update_job(sess.data["job_id"], status="apply_failed")
         return
 
     delay = float(getattr(settings, "browser_step_delay_s", 3.0) or 0)
@@ -2160,22 +2448,34 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
     }
     if fallback is not None:
         kwargs["fallback_llm"] = fallback
-    if start_url:
-        kwargs["initial_actions"] = [{"navigate": {"url": start_url, "new_tab": False}}, {"prefill_basic_fields": {}}]
-    if reuse:
-        kwargs["browser_session"] = sess.browser_session
-    else:
+    kwargs["directly_open_url"] = False       # it would open a link found in the candidate's data over the open form
+    kwargs["enable_signal_handler"] = False   # Ctrl+C belongs to the server
+    if not reuse:
         try:
-            kwargs["browser_session"] = await _open_browser(settings, sess)
+            await _open_browser(settings, sess)
         except RuntimeError as exc:          # e.g. the user's Browser Use key was rejected, or no browser would start
             sess.update(status="failed", message="Could not open a browser", notice=str(exc)[:300])
+            await db.update_job(sess.data["job_id"], status="apply_failed")
             return
-    agent = Agent(**kwargs)
-    sess.agent = agent
-    attach = asyncio.ensure_future(_attach_live_view(sess, agent))
+    bs = kwargs["browser_session"] = sess.browser_session
+    await _attach_live_view(sess)
+    if start_url:
+        # Opened here, not as the agent's first action: browser-use drops every action queued after a navigation, so
+        # the pre-fill never ran. In a Chrome that is not ours it gets its own tab, never over the user's page.
+        try:
+            await bs.navigate_to(start_url, new_tab=sess.external)
+            kwargs["initial_actions"] = [{"prefill_basic_fields": {}}]
+        except Exception as exc:
+            log.info("apply_page_not_opened", error=str(exc)[:160])
+            kwargs["initial_actions"] = [{"navigate": {"url": start_url, "new_tab": sess.external}}]
+    agent = sess.agent = Agent(**kwargs)
+    if sess.data["control"] == "you":         # taken over while the page was opening
+        _set_paused(agent, True)
+        sess.update(status="paused", message="You have control")
 
     try:
         history = await agent.run(max_steps=int(getattr(settings, "browser_max_steps", 40) or 40))
+        sess.wrapping_up = True
     except asyncio.CancelledError:
         return                                  # stop() owns the status
     except Exception as exc:
@@ -2184,8 +2484,8 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
         await db.update_job(sess.data["job_id"], status="apply_failed")
         return
     finally:
-        if not attach.done():
-            attach.cancel()
+        sess.agent = None                       # its history and page copies are large
+        await asyncio.to_thread(_remove_folders, [agent.agent_directory])      # screenshots of the filled form
 
     steps = sess.data["steps"]
     if steps and steps[-1]["status"] == "running":
@@ -2197,27 +2497,39 @@ async def _run_agent(sess: ApplySession, continuing: bool) -> None:
         final, ok = str(history)[:500], False
     hitl = _verdict(final)
     job_id = sess.data["job_id"]
-    if hitl == HITLType.LOGIN:
+    submitted = ok and hitl is None and "SUCCESS" in final.upper()
+    denied = submitted and await _page_denies_submission(sess)
+    if denied:
+        log.info("apply_success_not_confirmed", job_id=job_id)
+        submitted = False
+    if not submitted and sess.data["status"] == "stopping":
+        return                                  # stopped just as it ended: stop() / close() own the status
+    # the agent's own words only name a code ("LOGIN_REQUIRED") when it followed its rules; the page itself knows better
+    why = "" if submitted or denied else await _why_stopped(sess)
+    agent_said, hitl = hitl, _WHY_HITL.get(why, hitl)
+    if agent_said == hitl == HITLType.LOGIN:
         from jobhunterx.intelligence import account_wall       # remember the site: later jobs there are marked
         account_wall.learn(sess.data.get("url") or sess.data.get("apply_url") or "")
-    if ok and hitl is None and "SUCCESS" in final.upper():
+    if not submitted and sess.data["status"] == "stopping":
+        return                                  # stopped while the page was judged
+    if submitted:
         from jobhunterx import storage
         await db.update_job(job_id, status="applied")
         await storage.set_tracking(job_id, "applied")
         await db.resolve_job_interventions(job_id, "resolved")
         sess.update(status="applied", message="Application submitted 🎉", result=final[:400], live=_alive(sess))
         return
+    if hitl is None and not _alive(sess):       # nothing is open to take over
+        await _park(sess)
+        sess.update(status="stopped", live=False, message="Browser closed", notice=_GONE)
+        return
     hitl = hitl or HITLType.MANUAL_FORM
-    await db.update_job(job_id, status="needs_attention")
-    try:
-        await db.open_intervention(job_id=job_id, hitl_type=hitl.value, url=sess.data.get("url") or sess.job.get("apply_url", ""),
-                                   company=sess.job.get("company", ""), role=sess.job.get("role", ""))
-    except Exception as exc:
-        log.warning("intervention_create_failed", error=str(exc)[:160])
-    sess.update(status="needs_you", message="Waiting for you", notice=HELP_TEXT.get(hitl, "The agent needs your help."),
+    await _park(sess, hitl)
+    notice = _NOT_CONFIRMED if denied else _WHY_NOTICE.get(why) or HELP_TEXT.get(hitl, "The agent needs your help.")
+    sess.update(status="needs_you", message="Waiting for you", notice=notice,
                 result=final[:400], live=_alive(sess))
     live_view.broadcast_event({"agent": "browser_agent", "event_type": "hitl_request", "job_id": job_id,
-                               "person_id": sess.data.get("person_id"), "message": HELP_TEXT.get(hitl, "")})
+                               "person_id": sess.data.get("person_id"), "message": notice})
 
 
 # ---------------------------------------------------------------------------- public API (call from the server loop)
@@ -2244,13 +2556,16 @@ def new_session(job: dict) -> ApplySession:
 
 async def launch(sess: ApplySession, profile: dict, files: dict[str, str], continuing: bool = False) -> None:
     """Hand the session to the browser worker (returns immediately)."""
+    if sess.data["status"] != "preparing" or _sessions.get(sess.data["job_id"]) is not sess:
+        return                                  # stopped, closed or marked done while the documents were written
     owner = sess.data.get("user_id")
+    sess.uses_cloud = bool(browser_use_key())
     for other_id, other in list(_sessions.items()):
-        if other is sess or not _alive(other):
+        if other is sess or not _open(other):
             continue
         if other.data.get("user_id") == owner:
             await close(other_id)               # one browser per person
-        elif not other.cloud and not browser_use_key():
+        elif not other.uses_cloud and not sess.uses_cloud:
             raise RuntimeError(busy_message())  # prod mode: another user has the server's one local browser
     _current[owner or ""] = sess.data["job_id"]
     sess.profile = profile
@@ -2265,6 +2580,7 @@ async def launch(sess: ApplySession, profile: dict, files: dict[str, str], conti
         except Exception as exc:                 # never leave the UI stuck on "running"
             log.error("apply_run_crashed", job_id=sess.data["job_id"], error=str(exc)[:300])
             sess.update(status="failed", message="The agent stopped unexpectedly", notice=str(exc)[:300], live=_alive(sess))
+            await db.update_job(sess.data["job_id"], status="apply_failed")
 
     browser_worker.submit(_go())
 
@@ -2279,29 +2595,30 @@ async def stop(job_id: str) -> Optional[dict]:
     sess.update(status="stopping", message="Stopping…")
 
     async def _do() -> None:
-        if sess.agent is not None:
-            try:
-                sess.agent.stop()
-            except Exception:
-                pass
-        if sess.task is not None and not sess.task.done():
-            sess.task.cancel()
-            await asyncio.wait({sess.task}, timeout=5)
+        await _end_task(sess)
+        if sess.data["status"] != "stopping":
+            return                              # it had just finished: its own result stands
         steps = sess.data["steps"]
         if steps and steps[-1]["status"] == "running":
             steps[-1]["status"] = "stopped"
-        sess.update(status="stopped", control="agent", live=_alive(sess),
-                    message="Stopped", notice="Stopped by you. Progress is saved — take over, continue, or close the browser.")
-        await db.update_job(job_id, status="needs_attention")
-        try:   # an unfinished application stays in Interventions until it is submitted or dismissed
-            await db.open_intervention(job_id=job_id, hitl_type=HITLType.STOPPED.value,
-                                       url=sess.data.get("url") or sess.job.get("apply_url", ""),
-                                       company=sess.job.get("company", ""), role=sess.job.get("role", ""))
-        except Exception as exc:
-            log.warning("intervention_create_failed", error=str(exc)[:160])
+        live = _alive(sess)
+        sess.update(status="stopped", control="agent", live=live, message="Stopped",
+                    notice="Stopped by you. Progress is saved — " + ("take over, continue, or close the browser." if live else
+                                                                      "press Continue to pick up from the last page."))
+        await _park(sess)
 
     await browser_worker.run(_do())
     return sess.snapshot()
+
+
+def _set_paused(agent: Any, paused: bool) -> None:
+    """agent.pause() / resume() print an emoji first; on a Windows console without UTF-8 that raises before anything is
+    paused, and the agent went on working under the user's hands. Same effect here without the print."""
+    agent.state.paused = paused
+    if paused:
+        agent._external_pause_event.clear()
+    else:
+        agent._external_pause_event.set()
 
 
 async def take_over(job_id: str) -> Optional[dict]:
@@ -2310,13 +2627,11 @@ async def take_over(job_id: str) -> Optional[dict]:
         return None
 
     async def _do() -> None:
+        sess.touched = time.monotonic()
         if sess.agent is not None and sess.data["status"] == "running":
-            try:
-                sess.agent.pause()
-            except Exception:
-                pass
+            _set_paused(sess.agent, True)
             sess.update(status="paused", control="you", message="You have control")
-        else:
+        elif _alive(sess):
             sess.update(control="you")
     await browser_worker.run(_do())
     return sess.snapshot()
@@ -2329,10 +2644,7 @@ async def release(job_id: str) -> Optional[dict]:
 
     async def _do() -> None:
         if sess.data["status"] == "paused" and sess.agent is not None:
-            try:
-                sess.agent.resume()
-            except Exception:
-                pass
+            _set_paused(sess.agent, False)
             sess.update(status="running", control="agent", message="Back to the agent…")
         else:
             sess.update(control="agent")
@@ -2340,40 +2652,29 @@ async def release(job_id: str) -> Optional[dict]:
     return sess.snapshot()
 
 
-async def close(job_id: str) -> Optional[dict]:
+async def close(job_id: str, why: str = "") -> Optional[dict]:
+    """Close the browser. An unfinished application becomes "stopped" (Continue starts again from its last page):
+    "needs you" would ask for help in a browser that no longer exists."""
     sess = _sessions.get(job_id)
     if not sess:
         return None
+    if sess.data["status"] in ACTIVE:
+        sess.update(status="stopping", message="Closing the browser…")
 
     async def _do() -> None:
-        if sess.task is not None and not sess.task.done():
-            if sess.agent is not None:
-                try:
-                    sess.agent.stop()
-                except Exception:
-                    pass
-            sess.task.cancel()
-            await asyncio.wait({sess.task}, timeout=5)
-        if sess.screencast:
-            await sess.screencast.stop()
-            sess.screencast = None
-        if sess.browser_session is not None:
-            try:
-                await asyncio.wait_for(sess.browser_session.kill(), timeout=15)
-            except Exception as exc:
-                log.warning("browser_close_failed", error=str(exc)[:160])
-        if sess.cloud:
-            await _stop_cloud_browser(sess.cloud)      # stops the user's Browser Use billing for it
-            sess.cloud = None
-        elif not any(o is not sess and _alive(o) and not o.cloud for o in _sessions.values()):
-            await _stop_own_chrome()         # a Chrome we started ourselves outlives browser-use's disconnect
-        sess.browser_session = None
-        sess.agent = None
+        await _end_task(sess)
+        await _dispose(sess)
     await browser_worker.run(_do())
     live_view.clear_frame(owner=sess.data.get("user_id"))
     status = sess.data["status"]
-    sess.update(live=False, control="agent", status="closed" if status in ACTIVE else status,
-                message="Browser closed" if status in ACTIVE or status in ("stopped", "needs_you") else sess.data["message"])
+    if status == "stopping":
+        await _park(sess)
+    if status in ("stopping", "needs_you", "stopped"):
+        sess.update(status="stopped", control="agent", live=False, message="Browser closed",
+                    notice=why or "The browser is closed. Press Continue to start again from the last page, or finish it "
+                                  "on the company's site and mark it as submitted.")
+    else:
+        sess.update(live=False, control="agent")
     return sess.snapshot()
 
 
@@ -2384,6 +2685,7 @@ async def forward_input(msg: dict) -> None:
         return
     if sess.data["control"] != "you" and sess.data["status"] in ("launching", "running", "stopping"):
         return
+    sess.touched = time.monotonic()
     try:
         await browser_worker.run(live_view.dispatch_input(sess.browser_session, msg))
     except Exception as exc:
@@ -2404,11 +2706,27 @@ async def resize_view(w: Any, h: Any) -> None:
 
 
 async def stop_all_active_browsers() -> None:
-    for job_id in list(_sessions):
-        try:
-            await close(job_id)
-        except Exception:
-            pass
+    """Shutdown / reset: close every browser this app opened and save where each application stood."""
+    from jobhunterx import storage
+    held = [s for s in _sessions.values() if s.browser_session is not None or s.data["status"] in ACTIVE or _open(s)]
+
+    async def _scouts() -> None:
+        await asyncio.gather(*(kill_browser(bs) for bs in list(side_browsers.values())), return_exceptions=True)
+
+    try:
+        work = [close(s.data["job_id"], "The app was closed. Press Continue to start again from the last page.") for s in held]
+        if side_browsers:
+            work.append(browser_worker.run(_scouts()))
+        await asyncio.gather(*work, return_exceptions=True)
+        for s in held:                          # written here: the background save may not get its turn before the exit
+            await storage.save_apply_session(s.snapshot())
+        _sessions.clear()
+        _current.clear()
+    finally:                                    # also when the caller's time limit ends this early
+        for proc in list(_chromes):
+            if proc.poll() is None:
+                proc.kill()
+        _chromes.clear()
 
 
 # Backwards-compatible names used by older routes ----------------------------------------------

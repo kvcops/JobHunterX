@@ -57,7 +57,8 @@ class ExperienceItem(BaseModel):
 
 class ProjectItem(BaseModel):
     title: str = ""
-    description: str = ""
+    description: str = ""          # the candidate's own words; printed only when there are no bullets
+    bullets: list[str] = Field(default_factory=list)
     technologies: list[str] = Field(default_factory=list)
     url: str = ""
     links: list[Link] = Field(default_factory=list)
@@ -75,10 +76,13 @@ class EducationItem(BaseModel):
 
 #: Page layouts a resume / CV can use (the same content either way).
 LAYOUTS = ("single", "two_column")
+#: The sections whose place depends on the career stage, in the order older documents use. The rest always follow.
+SECTIONS = ("summary", "skills", "experience", "projects", "education")
 
 
 class ResumeContent(BaseModel):
     layout: str = "single"                 # "single" column, or "two_column" (side column: skills, education, credentials)
+    section_order: list[str] = Field(default_factory=list)   # SECTIONS in reading order; empty = the default order
     header: Header = Field(default_factory=Header)
     headline: str = ""
     summary: str = ""
@@ -96,6 +100,12 @@ class ResumeContent(BaseModel):
     @classmethod
     def _layout(cls, v: str) -> str:
         return v if v in LAYOUTS else "single"
+
+    @field_validator("section_order")
+    @classmethod
+    def _order(cls, v: list[str]) -> list[str]:
+        known = [k for k in dict.fromkeys(v) if k in SECTIONS]
+        return known + [k for k in SECTIONS if k not in known] if known else []
 
 
 class CoverLetterContent(BaseModel):
@@ -148,5 +158,5 @@ def profile_text(p: CandidateProfile) -> str:
     for pr in p.projects:
         parts += [pr.title, pr.description, ", ".join(pr.technologies)]
     for ed in p.education:
-        parts += [ed.degree, ed.institution, ed.details, ed.grade]
+        parts += [ed.degree, ed.institution, ed.university, ed.details, ed.grade, ed.start, ed.end]
     return "\n".join(x for x in parts if x)

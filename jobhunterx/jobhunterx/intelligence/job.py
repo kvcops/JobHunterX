@@ -35,7 +35,7 @@ from jobhunterx.intelligence.text import any_term_in_text, number_in_text, parse
 
 log = get_logger("job_understanding")
 
-VERSION = "job-v5"   # v5: grounded prompt with explicit extraction rules. v4: field-neutral wording (v3: degrees kept out of skills, apply_needs_account)
+VERSION = "job-v6"   # v6: must-have only from the skill's own wording; permanent trainee roles are entry level. v5: grounded prompt with explicit extraction rules. v4: field-neutral wording (v3: degrees kept out of skills, apply_needs_account)
 ROLE_FIT_VERSION = "rolefit-v2"
 
 
@@ -111,7 +111,8 @@ SKILLS
 - required_skills: listed under requirements / qualifications / "you have" / "you will need", or stated without a
   softening word. preferred_skills: marked nice to have, preferred, bonus, plus, desirable, ideally, a plus.
 - must_have=true only when that skill's own sentence uses knockout wording: must, mandatory, required, essential,
-  minimum, "only candidates with". Otherwise false.
+  minimum, "only candidates with". A section heading ("Requirements", "Must have") over a list does not count: then
+  mark at most the 3 skills the role cannot be done without. Otherwise false.
 - name: the short skill name as the posting spells it, without qualifiers ("Strong Excel (pivot tables)" -> "Excel";
   "knowledge of X" -> "X"). One skill per entry: "A, B and C" -> three entries; "A or B" -> two entries, A and B.
   aliases: up to 3 common other names of the same skill.
@@ -125,10 +126,11 @@ EXPERIENCE (overall professional experience for this role; not company age)
 - experience_evidence: the words containing those numbers, copied character for character.
 
 LEVEL, TYPE, PLACE
-- seniority: intern (intern, trainee, apprentice, placement), entry (graduate, entry level, 0-1 year), junior
+- seniority: intern (intern, apprentice, placement), entry (graduate, permanent trainee, entry level, 0-1 year), junior
   (junior, associate, 1-3 years), mid (3-6 years, no level word), senior (senior, 5+ years), staff (lead, staff,
   architect), principal (principal, head, director); unknown if nothing says.
-- employment_type: full_time, part_time, contract, internship, temporary, or unknown when not stated.
+- employment_type: full_time, part_time, contract, internship, temporary, or unknown when not stated. An internship is
+  internship even when its hours are full-time or it lasts a few months.
 - work_mode: remote (remote, work from home, anywhere); hybrid (hybrid, some days in the office); onsite (on-site,
   in office, office-based). A location alone is not enough: unknown.
 - places: each work location as canonical English city / region / country. remote_eligible_countries: only when
@@ -241,7 +243,8 @@ def apply_understanding(job: JobPosting, u: JobUnderstanding, model: str) -> Non
         job.role_family = u.role_family
     if job.work_mode == WorkMode.UNKNOWN:
         job.work_mode = u.work_mode
-    if not job.employment_type and u.employment_type != "unknown":
+    # job boards file internships under "full-time" (the hours) or "temporary" (the length)
+    if u.employment_type == "internship" or (not job.employment_type and u.employment_type != "unknown"):
         job.employment_type = u.employment_type
     if not job.locations:
         job.locations = [p.city for p in u.places if p.city]

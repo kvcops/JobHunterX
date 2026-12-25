@@ -2,8 +2,7 @@
 LinkedIn public job feed — thousands of fresh Indian postings, no login, no key.
 
 LinkedIn's logged-out job search (the same pages Google indexes) answers a plain GET with job cards: title,
-company, place and posting date, sorted newest first and filterable to the last 24 hours / week. One posting's
-public page also shows how many people already applied.
+company, place and posting date, sorted newest first and filterable to the last 24 hours / week.
 
 A LinkedIn post is where the crowd applies, so it is used for *discovery*, not as the place to apply:
 
@@ -11,8 +10,8 @@ A LinkedIn post is where the crowd applies, so it is used for *discovery*, not a
 2. Mass IT-services recruiters and staffing agencies are dropped on the card.
 3. The employer is looked up on its own job board (watchlist, the board registry, or a probe of Greenhouse /
    Lever / Ashby). When the same role is there, the first-party posting is used and the board is remembered.
-4. Otherwise the public page is read: full description, seniority, and the applicant count. Posts that already
-   have a crowd (LINKEDIN_MAX_APPLICANTS) are skipped — that is exactly where a 1–2 year candidate goes unread.
+4. Otherwise it is left out: a job that can only be applied to on LinkedIn is never shown (dedupe.drop_linkedin), so its
+   page is not read and it does not use up one of the result places.
 """
 
 from __future__ import annotations
@@ -29,13 +28,13 @@ from typing import Awaitable, Callable, Optional
 import httpx
 
 from jobhunterx.config.logging import get_logger
-from jobhunterx.domain.job import FieldCheck, JobPosting, SourceRef
+from jobhunterx.discovery.net import per_loop
+from jobhunterx.domain.job import JobPosting, SourceRef
 from jobhunterx.intelligence.text import common_words, title_overlap, tokens
 
 log = get_logger("linkedin")
 
 SEARCH_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
-DETAIL_URL = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{id}"
 PAGE = 10                        # cards per page of the guest API
 ROTATE_PAGES = 5                 # the week-old slice walks through this many pages over successive runs
 CONCURRENCY = 3                  # LinkedIn starts refusing (HTTP 429 / 999) when hammered
@@ -78,16 +77,12 @@ def _place(p: str) -> str:
     return _STATE.get(low, p if "india" in low else f"{p}, India")
 
 
-_client: Optional[tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = None
+_clients: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
 
 
 def _http() -> httpx.AsyncClient:
-    global _client
-    loop = asyncio.get_running_loop()
-    if _client is None or _client[0] is not loop or _client[1].is_closed:
-        _client = (loop, httpx.AsyncClient(headers=_HEADERS, timeout=12, follow_redirects=True,
-                                           limits=httpx.Limits(max_connections=CONCURRENCY + 1)))
-    return _client[1]
+    return per_loop(_clients, lambda: httpx.AsyncClient(headers=_HEADERS, timeout=12, follow_redirects=True,
+                                                        limits=httpx.Limits(max_connections=CONCURRENCY + 1)))
 
 
 _blocked_until = 0.0
@@ -139,29 +134,6 @@ async def search(keywords: str, place: str, *, hours: int = 168, start: int = 0,
     return parse_cards(await _get(SEARCH_URL, params), query=f"{keywords} · {place}")
 
 
-_APPLICANTS = re.compile(r"(?i)(over\s+)?(\d[\d,]*)\s+applicants")
-
-
-async def details(card: Card) -> Optional[dict]:
-    page = await _get(DETAIL_URL.format(id=card.id))
-    if not page:
-        return None
-    desc = re.search(r'class="show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>', page, re.S)
-    text = (desc.group(1) if desc else "")
-    text = re.sub(r"(?i)<br\s*/?>|</(p|li|ul|ol|h\d)>", "\n", text)
-    text = re.sub(r"(?i)<li[^>]*>", "\n• ", text)
-    text = "\n".join(_clean(line) for line in _html.unescape(re.sub(r"<[^>]+>", "", text)).split("\n"))
-    text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    crit = dict(re.findall(r'description__job-criteria-subheader">\s*([^<]+?)\s*</h3>\s*<span[^>]*>\s*([^<]+?)\s*</span>', page))
-    applicants = _clean((re.search(r"num-applicants__caption[^>]*>(.*?)<", page, re.S) or [None, ""])[1])
-    if not applicants:
-        applicants = _clean((re.search(r"(Be among the first \d+ applicants)", page) or [None, ""])[1])
-    m = _APPLICANTS.search(applicants)
-    count = int(m.group(2).replace(",", "")) if m else None
-    return {"description": text, "criteria": crit, "applicants": applicants, "count": count,
-            "closed": "No longer accepting applications" in page}
-
-
 def _relevance(title: str, labels: list[str], common: set[str] | frozenset = frozenset()) -> float:
     return title_overlap(title, labels, common)
 
@@ -211,26 +183,6 @@ async def _first_party(card: Card) -> Optional[JobPosting]:
     return None
 
 
-def _posting(card: Card, d: dict) -> JobPosting:
-    crit = d.get("criteria") or {}
-    head = [f"{k}: {v}" for k, v in crit.items() if k in ("Seniority level", "Employment type", "Job function")]
-    if d.get("applicants"):
-        head.append(f"LinkedIn: {d['applicants']}")
-    p = JobPosting(title=card.title, company=card.company, location_raw=card.location, posted_at=card.posted,
-                   description=("\n".join(head) + "\n\n" + d.get("description", "")).strip()[:20000],
-                   canonical_url=card.url, apply_url=card.url, discovered_by_query=card.query,
-                   employment_type={"Full-time": "full_time", "Part-time": "part_time", "Contract": "contract",
-                                    "Internship": "internship", "Temporary": "temporary"}.get(crit.get("Employment type", ""), ""),
-                   sources=[SourceRef(name="linkedin", kind="job_board", url=card.url, confidence=0.6)])
-    p.validation.checks["title"] = FieldCheck(status="verified", value=card.title, evidence="LinkedIn job card")
-    if card.posted:
-        p.validation.checks["posted_at"] = FieldCheck(status="verified", value=card.posted.date().isoformat(), evidence="LinkedIn job card")
-    if d.get("closed"):
-        p.validation.status = "closed"
-        p.validation.notes.append("LinkedIn says it is no longer accepting applications.")
-    return p
-
-
 # ------------------------------------------------------------------ the source
 _rot_store = None
 
@@ -248,13 +200,13 @@ def _rotation(key: str) -> int:
 
 
 async def discover(titles: list[str], places: list[str], *, labels: list[str], include_remote: bool = False,
-                   max_postings: int = 40, max_applicants: int = 150,
+                   max_postings: int = 40,
                    skip: Optional[Callable[[JobPosting], Awaitable[bool]]] = None,
                    on_progress: Optional[Callable[[str], Awaitable[None]]] = None,
                    keep_mass: bool = False) -> tuple[list[JobPosting], dict]:
     """Fresh postings for titles × places. Returns (postings, stats)."""
     t0 = time.monotonic()
-    stats = {"cards": 0, "agencies": 0, "crowded": 0, "first_party": 0, "seen": 0, "read": 0}
+    stats = {"cards": 0, "agencies": 0, "linkedin_only": 0, "first_party": 0, "seen": 0}
     combos = [(t, p, False) for t in titles[:4] for p in places[:3]]
     if include_remote:
         combos += [(t, "India", True) for t in titles[:2]]
@@ -304,19 +256,11 @@ async def discover(titles: list[str], places: list[str], *, labels: list[str], i
                 fp = await asyncio.wait_for(_first_party(card), 10)
             except Exception:
                 fp = None
-            if fp:
-                stats["first_party"] += 1
-                out.append(fp)
-                return
-            d = await details(card)
-            await asyncio.sleep(0.2 + random.random() * 0.4)
-        if not d:
-            return
-        stats["read"] += 1
-        if d["count"] is not None and d["count"] >= max_applicants:
-            stats["crowded"] += 1
-            return
-        out.append(_posting(card, d))
+        if fp:
+            stats["first_party"] += 1
+            out.append(fp)
+        else:
+            stats["linkedin_only"] += 1
 
     await asyncio.gather(*(one(c) for c in kept[: max_postings * 3]), return_exceptions=True)
     stats["ms"] = int((time.monotonic() - t0) * 1000)

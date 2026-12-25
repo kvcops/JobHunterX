@@ -53,7 +53,7 @@ class EditOp(BaseModel):
     op: OpName
     index: Optional[int] = None          # experience / project / skill group / paragraph number (0-based)
     sub: Optional[int] = None            # bullet number inside that experience (0-based)
-    list_name: str = ""                  # for remove_item: achievements | certifications | competitions | languages
+    list_name: str = ""                  # remove_item: achievements | certifications | …; bullets: "projects" for a project's
     text: str = ""                       # the new wording
     items: list[str] = Field(default_factory=list)   # reorder_skills: the group's skills in a new order; add_skill: new skills
 
@@ -90,7 +90,9 @@ _SYSTEM = f"""You are the editing assistant inside a resume builder. The user as
 Rules:
 - Use only these operations. Indices are 0-based and refer to the document JSON you are given.
   set_headline(text) · set_summary(text) · rewrite_bullet(index=experience, sub=bullet, text) · add_bullet(index=experience, text) ·
-  remove_bullet(index, sub) · rewrite_project(index, text = the project's description) · remove_project(index) ·
+  remove_bullet(index, sub) · remove_project(index) ·
+  the three bullet operations also work on a project's bullets: add list_name="projects" and use the project's index ·
+  rewrite_project(index, text = the project's description; ONLY for a project whose `bullets` list is empty) ·
   reorder_skills(index=skill group, items = the SAME skills in a new order; you may drop some, never add) ·
   add_skill(index=skill group, items = skills to add — only ones the user names in their message or that appear in the profile) ·
   remove_item(list_name = achievements|certifications|competitions|languages, index) ·
@@ -172,23 +174,26 @@ class _Applier:
                 d["summary"] = new
             return ch
         if k in ("rewrite_bullet", "add_bullet", "remove_bullet"):
-            exp = d.get("experience", [])
+            key, word = ("projects", "Project") if op.list_name == "projects" else ("experience", "Experience")
+            exp = d.get(key, [])
             if not _in_range(op.index, exp):
-                return self._change(op, "Experience", "experience", "", "", False, "that experience entry doesn't exist")
-            e, label = exp[op.index], f"Experience {op.index + 1}"
+                return self._change(op, word, key, "", "", False, f"that {word.lower()} entry doesn't exist")
+            e, label = exp[op.index], f"{word} {op.index + 1}"
             bullets = e.setdefault("bullets", [])
             if k == "add_bullet":
                 if len(bullets) >= 8:
-                    return self._change(op, label, f"experience.{op.index}.bullets", "", "", False, "this entry already has 8 bullets")
-                ch, new = self._text(op, f"{label} · new bullet", f"experience.{op.index}.bullets.{len(bullets)}", "", LIMITS["bullet"], line=False, required_len=15)
+                    return self._change(op, label, f"{key}.{op.index}.bullets", "", "", False, "this entry already has 8 bullets")
+                ch, new = self._text(op, f"{label} · new bullet", f"{key}.{op.index}.bullets.{len(bullets)}", "", LIMITS["bullet"], line=False, required_len=15)
                 if new is not None:
                     bullets.append(new)
                 return ch
             if not _in_range(op.sub, bullets):
-                return self._change(op, label, f"experience.{op.index}.bullets", "", "", False, "that bullet doesn't exist")
-            path, label = f"experience.{op.index}.bullets.{op.sub}", f"{label} · bullet {op.sub + 1}"
+                return self._change(op, label, f"{key}.{op.index}.bullets", "", "", False, "that bullet doesn't exist")
+            path, label = f"{key}.{op.index}.bullets.{op.sub}", f"{label} · bullet {op.sub + 1}"
             if k == "remove_bullet":
                 before = bullets.pop(op.sub)
+                if key == "projects" and not bullets:
+                    e["description"] = ""          # the text the bullets were made from would come back in their place
                 return self._change(op, label, path, before, "", True)
             ch, new = self._text(op, label, path, bullets[op.sub], LIMITS["bullet"], line=True, required_len=15)
             if new is not None:
@@ -201,7 +206,9 @@ class _Applier:
             p, label, path = projects[op.index], f"Project {op.index + 1}", f"projects.{op.index}"
             if k == "remove_project":
                 projects.pop(op.index)
-                return self._change(op, f"{label} · {p.get('title', '')}".strip(" ·"), path, p.get("description", ""), "", True)
+                return self._change(op, f"{label} · {p.get('title', '')}".strip(" ·"), path, "\n".join(p.get("bullets") or [p.get("description", "")]), "", True)
+            if p.get("bullets"):              # the description is not on the page: editing it would change nothing visible
+                return self._change(op, label, path, "", "", False, "this project is written as bullets — ask to change a bullet")
             ch, new = self._text(op, f"{label} · {p.get('title', '')}".strip(" ·"), f"{path}.description", p.get("description", ""), LIMITS["project"], line=True, required_len=15)
             if new is not None:
                 p["description"] = new
@@ -304,7 +311,7 @@ async def chat_edit(kind: str, content: dict, instruction: str, profile: Candida
     user = ("<document>\n" + json.dumps(base, ensure_ascii=False) + "\n</document>\n\n"
             + (("EARLIER IN THIS CHAT\n" + "\n".join(turns) + "\n\n") if turns else "")
             + f"DOCUMENT KIND: {kind}\nUSER REQUEST: {instruction}")
-    res, model_used = await call_structured(task="resume_chat_edit", version="v3", model=ChatEdit, system=_SYSTEM, user=user,
+    res, model_used = await call_structured(task="resume_chat_edit", version="v4", model=ChatEdit, system=_SYSTEM, user=user,
                                             chain="editor", max_tokens=1500, use_cache=False)
     if res is None:
         raise ChatEditError("The AI couldn't answer just now. Try again in a moment.")

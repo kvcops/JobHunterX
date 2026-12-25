@@ -16,7 +16,9 @@ from pydantic import BaseModel, Field
 
 from jobhunterx import storage
 from jobhunterx.api.routes import _owner_guard, _profile_or_400, _summary_and_publish
+from jobhunterx.intelligence.policy import get_policy
 from jobhunterx.services import followups, inbox, referrals, today
+from jobhunterx.services import jobs as jobs_svc
 from jobhunterx.services import profile as profile_svc
 
 router = APIRouter(prefix="/api", dependencies=[Depends(_owner_guard)])
@@ -40,8 +42,25 @@ async def _job_row(job_id: str) -> dict:
 
 @router.get("/today")
 async def get_today(limit: int = Query(10, ge=1, le=20)):
-    """The daily queue: fresh jobs to apply to, follow-ups due, interviews to prepare, referral asks, plus counters."""
+    """The daily queue: fresh jobs to apply to, follow-ups due, interviews to prepare, people to ask, plus counters."""
     return await today.build(limit=limit)
+
+
+@router.post("/today/work-types")
+async def work_types_answered():
+    """The internships / contract question was answered (the answer itself is saved with the profile): never ask again."""
+    await storage.ensure_active_person()
+    await today.remember("work_types", True)
+    return {"ok": True}
+
+
+@router.get("/job-age")
+async def job_age():
+    """How old a posting may be before Discover hides it, and how many fitting jobs are hidden for that reason now."""
+    pol = get_policy()
+    fits = "verdict IN ('strong','good','stretch') AND COALESCE(validation_status,'') NOT IN ('closed','invalid')"
+    hidden = await storage.count(f"{fits} AND {jobs_svc._MAIN} AND {jobs_svc._NO_LINKEDIN} AND NOT ({jobs_svc._CURRENT})")
+    return {"days": pol.stale_after_days, "early_days": pol.early_stale_after_days, "hidden": hidden}
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +171,18 @@ class ContactPatch(BaseModel):
     notes: Optional[str] = Field(None, max_length=2000)
 
 
+class KnowIn(BaseModel):
+    job_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=120)
+    relation: Relation = "other"
+    position: str = Field("", max_length=160)
+    linkedin_url: str = Field("", max_length=300)
+
+
+class NobodyIn(BaseModel):
+    job_id: str = Field(min_length=1, max_length=64)
+
+
 class AskIn(BaseModel):
     contact_id: str = Field(min_length=1, max_length=64)
     job_id: str = Field(min_length=1, max_length=64)
@@ -173,6 +204,7 @@ async def contacts_list(q: str = "", company: str = "", limit: int = Query(500, 
 
 @router.post("/referrals/contacts", status_code=201)
 async def contacts_create(body: ContactIn):
+    await storage.ensure_active_person()          # a contact without a profile would belong to nobody
     try:
         return {"contact": await referrals.create_contact(body.model_dump())}
     except ValueError as exc:
@@ -203,10 +235,34 @@ async def contacts_import(file: UploadFile = File(...)):
     raw = await file.read(MAX_CSV_BYTES + 1)
     if len(raw) > MAX_CSV_BYTES:
         raise HTTPException(413, "That file is too large for a connections export.")
+    await storage.ensure_active_person()
     try:
         return await referrals.import_linkedin(raw)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
+
+
+async def _own_job(job_id: str):
+    if not await storage.owns("job", job_id):
+        raise HTTPException(404, "Job not found")
+    return storage.row_to_objects(await _job_row(job_id))[0]
+
+
+@router.post("/referrals/know", status_code=201)
+async def know_someone(body: KnowIn):
+    """"I know someone at this company": saves the contact and the ask for this job in one step."""
+    job = await _own_job(body.job_id)
+    try:
+        return await referrals.know_someone(job, body.model_dump(exclude={"job_id"}))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@router.post("/referrals/nobody")
+async def know_nobody(body: NobodyIn):
+    """"Nobody": Today does not ask about this company again."""
+    await today.nobody_at(await _own_job(body.job_id))
+    return {"ok": True}
 
 
 @router.get("/referrals/asks")
@@ -218,9 +274,7 @@ async def asks_list(status: str = "", job_id: str = ""):
 
 @router.post("/referrals/asks", status_code=201)
 async def asks_create(body: AskIn):
-    if not await storage.owns("job", body.job_id):
-        raise HTTPException(404, "Job not found")
-    await _job_row(body.job_id)
+    await _own_job(body.job_id)
     try:
         return {"ask": await referrals.create_ask(body.contact_id, body.job_id, body.status, body.notes)}
     except LookupError:

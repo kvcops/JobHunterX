@@ -2,7 +2,7 @@
 import { api } from '../lib/api.js';
 import { getState, setSlice, setEntry } from '../state/store.js';
 import { genKey } from '../state/domain.js';
-import { toast, errorText, confirmAction, navigate, upsertJobs } from './core.js';
+import { toast, errorText, confirmAction, navigate, upsertJobs, profileGuard } from './core.js';
 import { loadDetail } from './jobs.js';
 
 // ---------------------------------------------------------------------------
@@ -12,14 +12,17 @@ export async function generateDocument(jobId, kind) {
   const key = genKey(jobId, kind);
   if (getState().gen[key]?.status === 'generating') return;
   setEntry('gen', key, { status: 'generating', error: null, documentId: null, startedAt: Date.now() });
+  const switched = profileGuard();
   try {
     const { document } = await api.generateDocument(jobId, kind);
+    if (switched()) return;
     setEntry('gen', key, { status: 'ready', error: null, documentId: document.id });
     setEntry('docDetails', document.id, { status: 'ready', doc: document, error: null });
     upsertJobs([{ id: jobId, documents: { ...(getState().jobs.byId[jobId]?.documents || {}), [kind]: document.id } }]);
     loadDocuments();
     if (getState().details[jobId]) loadDetail(jobId, { silent: true });
   } catch (err) {
+    if (switched()) return;
     setEntry('gen', key, { status: 'failed', error: errorText(err), documentId: null });
   }
 }
@@ -27,13 +30,16 @@ export async function generateCv(focus) {
   const key = genKey(null, 'cv');
   if (getState().gen[key]?.status === 'generating') return;
   setEntry('gen', key, { status: 'generating', error: null, documentId: null, focus, startedAt: Date.now() });
+  const switched = profileGuard();
   try {
     const { document } = await api.generateCv(focus);
+    if (switched()) return;
     setEntry('gen', key, { status: 'ready', error: null, documentId: document.id });
     setEntry('docDetails', document.id, { status: 'ready', doc: document, error: null });
     loadDocuments();
     navigate(`#/documents/${document.id}`);
   } catch (err) {
+    if (switched()) return;
     setEntry('gen', key, { status: 'failed', error: errorText(err), documentId: null, focus });
   }
 }
@@ -42,8 +48,10 @@ export async function generateCustomResume(body) {
   const key = genKey(null, 'custom');
   if (getState().gen[key]?.status === 'generating') return null;
   setEntry('gen', key, { status: 'generating', error: null, documentId: null, startedAt: Date.now() });
+  const switched = profileGuard();
   try {
     const { document, documents = [document], problems = [] } = await api.generateCustomResume(body);
+    if (switched()) return null;
     setEntry('gen', key, { status: 'ready', error: null, documentId: document.id });
     for (const d of documents) setEntry('docDetails', d.id, { status: 'ready', doc: d, error: null });
     loadDocuments();
@@ -52,6 +60,7 @@ export async function generateCustomResume(body) {
     for (const p of problems) toast(p, 'warning');
     return document;
   } catch (err) {
+    if (switched()) return null;
     setEntry('gen', key, { status: 'failed', error: errorText(err), documentId: null });
     return null;
   }

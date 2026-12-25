@@ -54,7 +54,7 @@ def test_resume_never_goes_past_one_page_in_any_layout():
         pdf, pages, fit = render.render_resume_fit({**_huge(), "layout": layout}, "classic")
         assert pages == 1, layout
         assert fit, layout                                    # the fitter says what it hid, for the editor
-        assert set(fit) <= {"max_bullets_per_exp", "max_projects", "max_education", "max_achievements", "max_certs",
+        assert set(fit) <= {"max_bullets_per_exp", "max_bullets_per_project", "max_projects", "max_education", "max_achievements", "max_certs",
                             "max_extras", "max_skill_groups", "max_experience", "hide_summary"}
 
 
@@ -156,7 +156,7 @@ def test_rows_keep_short_lines_on_one_line_and_dates_right_aligned():
     c = {**CONTENT, "education": [{"degree": "M.Tech", "institution": "JNTU Kakinada, India", "start": "2008", "end": "2010"},
                                   {"degree": "MCA", "institution": "Andhra University"}]}
     html = render._render("resume.html", doc=c, s={"id": "classic", **render.styles.STYLES["classic"]}, **render.SHRINK_PROFILES[0])
-    assert 'width="80%"' in html and '<td class="right" width="20%">2008 – 2010</td>' in html
+    assert 'width="86%"' in html and '<td class="right" width="14%">2008 – 2010</td>' in html
     assert '<td width="100%"><span class="row-title">MCA' in html          # no dates: no empty half-row
 
 

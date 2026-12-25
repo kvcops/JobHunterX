@@ -20,10 +20,13 @@ export async function loadProfile() {
     setSlice('profile', { status: 'error', error: errorText(err) });
   }
 }
+/** A profile switch: a late answer for the previous profile must not fill the new one. */
+export function forgetProfileRequest() { profileCtrl?.abort(); }
 let uploadPoll = null;
 function finishUpload(up, result) {
   clearInterval(uploadPoll); uploadPoll = null;
-  if (getState().profile.upload.id !== up.id) return;        // a newer upload replaced this one
+  const cur = getState().profile.upload;
+  if (cur.id !== up.id || cur.status !== 'uploading') return;  // a newer upload replaced it, or the event and the poll both arrived
   if (up.status === 'failed') {
     setSlice('profile', (p) => ({ ...p, upload: { ...p.upload, status: 'error', stage: 'failed', error: up.error || 'Could not read the resume.' } }));
     return;
@@ -51,7 +54,9 @@ export async function uploadResume(file) {
       try {
         const res = await api.uploadStatus(upload.id);
         onUploadEvent(res.upload, res.result);
-      } catch { /* transient — keep polling */ }
+      } catch (err) {         // 404 = the server restarted and forgot it; anything else is transient, keep polling
+        if (err.status === 404) finishUpload({ ...upload, status: 'failed', error: 'The server restarted while reading your resume. Please upload it again.' });
+      }
     }, 5000);
   } catch (err) {
     setSlice('profile', (p) => ({ ...p, upload: { ...p.upload, status: 'error', stage: 'failed', error: errorText(err) } }));

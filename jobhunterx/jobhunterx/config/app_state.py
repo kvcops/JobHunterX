@@ -50,6 +50,13 @@ async def load(db_path: str) -> None:
         await db.execute("CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value_json TEXT NOT NULL)")
         cur = await db.execute("SELECT key, value_json FROM app_state")
         rows = {k: v for k, v in await cur.fetchall()}
+        _cache.clear()                             # after a reset: nothing from the old database stays
+        _cache.update(copy.deepcopy(DEFAULTS))
+        for key in rows.keys() - DEFAULTS.keys():  # state without a default ("watch.last") must survive a restart too
+            try:
+                _cache[key] = json.loads(rows[key])
+            except ValueError:
+                log.warning("app_state_value_corrupt_skipped", key=key)
         for key, default in DEFAULTS.items():
             if key not in rows:
                 await db.execute("INSERT INTO app_state (key, value_json) VALUES (?, ?)", (key, json.dumps(default)))

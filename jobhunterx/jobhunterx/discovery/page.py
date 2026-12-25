@@ -19,7 +19,7 @@ from typing import Any, Optional
 from urllib.parse import urljoin, urlparse
 
 from jobhunterx.config.logging import get_logger
-from jobhunterx.discovery import ats
+from jobhunterx.discovery import ats, registry
 from jobhunterx.discovery.htmltext import html_to_text
 from jobhunterx.discovery import net
 from jobhunterx.discovery.net import FetchResult
@@ -165,10 +165,13 @@ def _find_ats_link(html: str, base: str) -> Optional[str]:
 
 async def posting_from_url(url: str, hint_title: str = "", hint_snippet: str = "") -> tuple[Optional[JobPosting], FetchResult | None]:
     """Resolve a URL to the best available JobPosting (None if unusable)."""
-    ref = ats.parse_ats_url(url)
+    full = await ats.full_url(url)
+    ref = ats.parse_ats_url(full)
     if ref and ref.job_id:
         state, posting = await ats.ADAPTERS[ref.kind].check(ref)
         if state == "live" and posting:
+            if full != url:                    # the link hid the employer's board: remember it for later searches
+                registry.remember([(ref.model_copy(update={"job_id": ""}), posting.company)], source="ats_index")
             return posting, None
         if state == "gone":
             p = JobPosting(title=hint_title, canonical_url=url, apply_url=url, ats=ref,

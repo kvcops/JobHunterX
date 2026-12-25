@@ -1,7 +1,7 @@
 // Auto-apply: the browser agent's session and the interventions that wait for the user.
 import { api } from '../lib/api.js';
 import { getState, setSlice, setPending } from '../state/store.js';
-import { toast, errorText, confirmAction, navigate } from './core.js';
+import { toast, errorText, confirmAction, navigate, profileGuard } from './core.js';
 import { loadTracker } from './jobs.js';
 
 export async function autoApply(jobId) {
@@ -26,14 +26,16 @@ export async function autoApply(jobId) {
     confirm: 'Check documents & start',
   }))) return;
   setPending('apply', jobId, true);
+  const switched = profileGuard();
   try {
     const { session } = await api.applyJob(jobId);
+    if (switched()) return;
     if (session) setSlice('browser', { status: 'ready', session, error: null });
     navigate('#/browser');
   } catch (err) {
     toast(errorText(err), 'danger');
   } finally {
-    setPending('apply', jobId, false);
+    if (!switched()) setPending('apply', jobId, false);
   }
 }
 

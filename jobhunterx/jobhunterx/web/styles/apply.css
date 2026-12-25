@@ -56,8 +56,6 @@
 .link-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
 
 /* reach — chance a person reads the application */
-.job-reach { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-right: 34px; }
-.job-reach-why { font-size: .72rem; color: var(--text-3); min-width: 0; flex: 1 1 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reach-box, .company-box { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--radius-md); background: var(--card-solid); border: 1px solid var(--line); }
 .reach-box p, .company-box p { margin: 0; }
 .reach-signals { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
@@ -100,7 +98,6 @@
 @media (max-width: 640px) {
   .company-head { padding: 12px 14px; gap: 10px; }
   .company-body { padding: 0 12px 12px; }
-  .job-reach-why { flex-basis: 100%; white-space: normal; }
 }
 
 /* first-run setup (API keys) — the whole form fits one screen; no inner scrolling */
@@ -197,11 +194,6 @@
   background: color-mix(in srgb, var(--accent) 6%, var(--card-solid)); border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line)); font-size: .88rem; }
 .ob-next ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-2); }
 @media (max-width: 760px) { .ob-summary { grid-template-columns: 1fr; } }
-
-/* "latest search only" is shown openly instead of hiding behind the filter badge */
-.filter-block { display: flex; flex-direction: column; gap: 6px; }
-.scope-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; font-size: .78rem; color: var(--text-2); }
-.scope-note span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* search plan drawer */
 .plan-drawer { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px; overflow-y: auto; height: 100%; }

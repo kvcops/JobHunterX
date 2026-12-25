@@ -339,7 +339,9 @@ class Workable(AtsAdapter):
             mode = WorkMode.REMOTE if it.get("telecommuting") else WorkMode.UNKNOWN
             out.append(self._posting(token=token, job_id=it.get("shortcode", ""), title=it.get("title", ""),
                                      company=company, location=loc, description=html_to_text(it.get("description", "")),
-                                     url=it.get("url") or it.get("shortlink", ""), apply_url=it.get("application_url", ""),
+                                     url=it.get("url") or it.get("shortlink", ""),
+                                     # the API's own links leave the employer's board out (see full_url)
+                                     apply_url=f"https://apply.workable.com/{token}/j/{it.get('shortcode', '')}/apply/",
                                      posted=it.get("published_on") or it.get("created_at"), mode=mode,
                                      employment_type=_etype(it.get("employment_type", ""))))
         return out
@@ -558,6 +560,8 @@ class OracleRecruiting(AtsAdapter):
                 f"&finder=findReqs;siteNumber={site},facetsList=LOCATIONS,limit=1")
             facets = [f for b in ((data or {}).get("items") or []) if isinstance(b, dict) for f in b.get("locationsFacet") or []]
             hit = next((f for f in facets if str(f.get("Name", "")).strip().lower() == country.lower()), None)
+            if data is None:                    # a failed request says nothing about the board: ask again next time
+                return None
             self._country_ids[key] = int(hit["Id"]) if hit and hit.get("Id") else None
         return self._country_ids[key]
 
@@ -616,6 +620,18 @@ def parse_ats_url(url: str) -> Optional[AtsRef]:
         if ref:
             return ref
     return None
+
+
+_WORKABLE_SHORT = re.compile(r"apply\.workable\.com/j/[A-Z0-9]+", re.I)
+
+
+async def full_url(url: str) -> str:
+    """Workable's public links (apply.workable.com/j/CODE) do not name the employer's board; the site redirects them to
+    /TOKEN/j/CODE, which does. Any other link, or one that no longer redirects, comes back unchanged."""
+    if not _WORKABLE_SHORT.search(url or ""):
+        return url
+    res = await net.fetch(url)
+    return res.url if parse_ats_url(res.url) else url
 
 
 def ats_site_hints() -> list[str]:

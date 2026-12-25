@@ -29,10 +29,7 @@
 .nav a .icon { transition: transform .3s var(--spring), color .2s; }
 .nav a.active { color: var(--ink); font-weight: 600; }
 .nav a.active .icon { color: var(--accent); }
-.nav-step { margin-left: auto; font-family: var(--mono); font-size: .66rem; color: var(--text-3); width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-strong); }
-.nav a.active .nav-step { border-color: var(--accent); color: var(--accent); }
-.nav .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; margin-left: 6px; }
-.nav-step + .dot { margin-left: 6px; }
+.nav .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 1.6s infinite; margin-left: auto; }
 .nav-count { margin-left: auto; background: var(--accent); color: #fff; border-radius: 99px; font-size: .68rem; font-weight: 600; padding: 0 7px; line-height: 1.6; animation: pop .4s var(--spring); }
 .sidebar-foot { margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 10px 4px 0; border-top: 1px solid var(--line); }
 .me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-decoration: none; padding: 6px; border-radius: 14px; transition: background .2s; }

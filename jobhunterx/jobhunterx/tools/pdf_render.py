@@ -15,83 +15,21 @@ log = get_logger("pdf_render")
 
 
 # ---------------------------------------------------------------------------
-# Shrink profiles — each attempt reduces sizes/counts further
+# Type and spacing steps, roomiest first. A short resume gets the first one; a full page steps down to the last, which
+# is still readable on paper. Below that, content is dropped instead (generation/render.py): nobody reads 7pt text.
 # ---------------------------------------------------------------------------
 
-SHRINK_PROFILES = [
-    {   # Attempt 0: Default generous layout
-        "font_size_body": "8.8pt",
-        "font_size_name": "18pt",
-        "font_size_section": "9.2pt",
-        "font_size_small": "8pt",
-        "font_size_skill": "8.5pt",
-        "font_size_bullet": "8.5pt",
-        "margin_x": "10mm",
-        "margin_y": "6mm",
-        "margin_section": "5px",
-        "margin_exp": "3px",
-        "margin_bullet": "0.5px",
-        "line_height": "1.28",
-        "max_bullets_per_exp": 99,
-        "max_projects": 99,
-        "max_education": 99,
-        "max_achievements": 99,
-    },
-    {   # Attempt 1: Slightly tighter
-        "font_size_body": "8.2pt",
-        "font_size_name": "16pt",
-        "font_size_section": "8.8pt",
-        "font_size_small": "7.5pt",
-        "font_size_skill": "8.0pt",
-        "font_size_bullet": "8.0pt",
-        "margin_x": "8mm",
-        "margin_y": "5mm",
-        "margin_section": "4px",
-        "margin_exp": "2px",
-        "margin_bullet": "0.5px",
-        "line_height": "1.24",
-        "max_bullets_per_exp": 4,
-        "max_projects": 99,
-        "max_education": 99,
-        "max_achievements": 99,
-    },
-    {   # Attempt 2: Compact
-        "font_size_body": "7.8pt",
-        "font_size_name": "14pt",
-        "font_size_section": "8.2pt",
-        "font_size_small": "7pt",
-        "font_size_skill": "7.5pt",
-        "font_size_bullet": "7.5pt",
-        "margin_x": "7mm",
-        "margin_y": "4mm",
-        "margin_section": "3px",
-        "margin_exp": "2px",
-        "margin_bullet": "0.5px",
-        "line_height": "1.20",
-        "max_bullets_per_exp": 3,
-        "max_projects": 99,
-        "max_education": 99,
-        "max_achievements": 99,
-    },
-    {   # Attempt 3: Ultra-compact — last resort
-        "font_size_body": "7.5pt",
-        "font_size_name": "13pt",
-        "font_size_section": "7.8pt",
-        "font_size_small": "6.8pt",
-        "font_size_skill": "7.2pt",
-        "font_size_bullet": "7.2pt",
-        "margin_x": "6mm",
-        "margin_y": "3mm",
-        "margin_section": "2px",
-        "margin_exp": "1px",
-        "margin_bullet": "0.2px",
-        "line_height": "1.16",
-        "max_bullets_per_exp": 3,
-        "max_projects": 99,
-        "max_education": 99,
-        "max_achievements": 99,
-    },
-]
+def _step(body: float, mx: float, my: float, section: float, line: float) -> dict:
+    return {
+        "font_size_body": f"{body:g}pt", "font_size_bullet": f"{body:g}pt", "font_size_skill": f"{body:g}pt",
+        "font_size_name": f"{body * 2:g}pt", "font_size_section": f"{body + 1:g}pt", "font_size_small": f"{body - 0.6:g}pt",
+        "margin_x": f"{mx:g}mm", "margin_y": f"{my:g}mm", "margin_section": f"{section:g}px",
+        "margin_exp": "5px", "margin_bullet": "1px", "line_height": f"{line:g}",
+    }
+
+
+SHRINK_PROFILES = [_step(10.5, 16, 14, 10, 1.32), _step(10, 15, 12, 8, 1.28), _step(9.5, 14, 11, 7, 1.24),
+                   _step(9, 13, 10, 6, 1.2), _step(8.8, 12, 9, 5, 1.16)]
 
 
 def sanitize_html_for_pdf(html: str) -> str:

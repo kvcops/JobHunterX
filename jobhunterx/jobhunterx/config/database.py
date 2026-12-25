@@ -117,7 +117,9 @@ CREATE TRIGGER IF NOT EXISTS jobs_ad AFTER DELETE ON jobs BEGIN
     VALUES ('delete', old.rowid, old.company, old.role, old.jd_text);
 END;
 
-CREATE TRIGGER IF NOT EXISTS jobs_au AFTER UPDATE ON jobs BEGIN
+-- Only when the indexed text changes: saving, scoring or tracking a job must not re-index its whole description.
+DROP TRIGGER IF EXISTS jobs_au;
+CREATE TRIGGER jobs_au AFTER UPDATE OF company, role, jd_text ON jobs BEGIN
     INSERT INTO jobs_fts(jobs_fts, rowid, company, role, jd_text)
     VALUES ('delete', old.rowid, old.company, old.role, old.jd_text);
     INSERT INTO jobs_fts(rowid, company, role, jd_text)
@@ -696,6 +698,24 @@ async def get_token_usage_summary() -> dict:
         }
 
 
+def _empty_cache_dir(cache_dir: Path) -> None:
+    """Empty the caches without deleting their files: this process has them open, and on Linux every later write to a
+    deleted cache database fails until a restart."""
+    import shutil
+    for d in cache_dir.iterdir() if cache_dir.exists() else ():
+        try:
+            if (d / "cache.db").exists():
+                from diskcache import Cache
+                with Cache(str(d)) as cache:
+                    cache.clear()
+            elif d.is_dir():
+                shutil.rmtree(d)
+            else:
+                d.unlink()
+        except Exception as exc:
+            log.warning("cache_clear_failed", path=str(d), error=str(exc)[:160])
+
+
 async def clear_database() -> None:
     """Nuclear reset: destroy ALL tables, database files, cache, screenshots, and browser profiles.
     Rebuilds schema from scratch.
@@ -724,9 +744,9 @@ async def clear_database() -> None:
     dirs_to_delete = [
         _BASE_DIR / "data" / "browser_profile",
         _BASE_DIR / "data" / "browser_profile_test",
-        Path(settings.cache_dir),
         Path(settings.screenshots_dir),
     ]
+    await asyncio.to_thread(_empty_cache_dir, Path(settings.cache_dir))
     
     for dir_path in dirs_to_delete:
         if dir_path.exists():

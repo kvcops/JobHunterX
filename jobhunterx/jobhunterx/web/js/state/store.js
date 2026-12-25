@@ -1,6 +1,7 @@
 // Single source of truth for server state + UI state.
 // Immutable updates only; components subscribe with useStore(selector).
 import { useState, useEffect, useRef } from '../lib/preact.js';
+import { NO_FILTERS } from './domain.js';
 
 export function parseHash(hash = window.location.hash) {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map((p) => {
@@ -8,7 +9,7 @@ export function parseHash(hash = window.location.hash) {
   });
   const page = parts[0] || 'today';   // Today is the daily home once a profile exists (onboarding has its own screens)
   const route = { page, jobId: null, docId: null };
-  if ((page === 'discover' || page === 'tracker') && parts[1] === 'job' && parts[2]) route.jobId = parts[2];
+  if ((page === 'discover' || page === 'tracker') && parts[1] === 'job' && parts[2]) { route.jobId = parts[2]; route.tab = parts[3]; }
   if (page === 'documents' && parts[1]) route.docId = parts[1];
   if (page === 'settings' && parts[1]) route.section = parts[1];
   if (page === 'interview' && parts[1]) route.jobId = parts[1];
@@ -60,9 +61,11 @@ export function initialState() {
     monitors: { status: 'idle', items: [], error: null, busy: {} },   // companies you watch (Company Scout recipes)
     setup: { data: null, error: null, saving: false, tests: {} },   // API keys; checked before anything else
     details: {},            // jobId -> { status, job, error }
+    // counts / totals: jobs per tab with / without the filters; stale = the ids still belong to the previous tab or filters
     list: {
-      scope: 'all', runId: null, view: 'recommended', q: '', work_mode: '', min_score: 0, sort: 'score',
-      ids: [], counts: null, status: 'idle', error: null, hasMore: false, more: false,
+      ...NO_FILTERS, scope: 'all', runId: null, view: 'recommended', sort: 'chance',
+      ids: [], counts: null, totals: null, unstated_more: 0, cities: [], cityForms: [],
+      status: 'idle', error: null, hasMore: false, more: false, stale: false,
     },
     pending: { save: {}, track: {}, verify: {}, rescore: {}, connect: {}, apply: {}, remove: {} },
     gen: {},                // `${jobId|'cv'}:${kind}` -> { status, error, documentId }

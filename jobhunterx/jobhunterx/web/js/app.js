@@ -5,75 +5,48 @@ import { useStore } from './state/store.js';
 import { boot, navigate, setTheme, retryBoot, logout } from './actions.js';
 import { initDesktopLinks } from './lib/desktop.js';
 import { Icon, ConfirmDialog, Toasts, Button } from './components/ui.js';
-import { DiscoverView } from './views/discover.js';
-import { CompaniesView } from './views/companies.js';
-import { ProfileView } from './views/profile.js';
-import { DocumentsView } from './views/documents.js';
-import { OnboardingView } from './views/onboarding.js';
-import { SetupView } from './views/setup.js';
+import { lazyView } from './components/lazy.js';
 import { PeoplePicker, ProfileSwitcher } from './views/people.js';
-import { TrackerView, BrowserView, InterventionsView, SettingsView } from './views/other.js';
-import { UsersView } from './views/users.js';
-import { AdminStart, AdminUsers } from './views/adminstart.js';
 import { TodayView } from './views/today.js';
 
-/** A view loaded on first visit (its module and the libraries it uses stay out of the start-up download).
- *  Shows a page-shaped skeleton until the module arrives; the module is fetched once and cached. */
-function lazyView(load, name, title) {
-  let mod = null;
-  let pending = null;
-  const get = () => (pending = pending || load().then((m) => { mod = m; return m; }));
-  return function LazyView(props) {
-    const [, force] = useState(0);
-    const [err, setErr] = useState('');
-    useEffect(() => {
-      if (mod) return undefined;
-      let live = true;
-      get().then(() => live && force((x) => x + 1)).catch((e) => {
-        pending = null;
-        if (live) setErr(e && e.message ? e.message : String(e));
-      });
-      return () => { live = false; };
-    }, []);
-    if (mod) { const V = mod[name]; return html`<${V} ...${props} />`; }
-    return html`<div class="view view-loading" aria-busy="true">
-      <div class="page-head"><div class="page-head-text"><h1>${title}</h1></div></div>
-      ${err ? html`<div class="error-box" role="alert"><${Icon} name="alert" /><div class="grow">Could not load this page: ${err}</div>
-        <${Button} size="sm" icon="refresh" onClick=${() => window.location.reload()}>Reload</${Button}></div>`
-        : html`<div class="page-skeleton" aria-hidden="true"><div class="skeleton-card"><div class="sk-block" style=${{ width: '40%' }}></div>
-          <div class="sk-block" style=${{ width: '86%' }}></div><div class="sk-block" style=${{ width: '64%' }}></div></div>
-          <div class="skeleton-card"><div class="sk-block" style=${{ width: '30%' }}></div><div class="sk-block" style=${{ width: '74%' }}></div></div></div>`}
-      <span class="sr-only" role="status">Loading ${title}</span>
-    </div>`;
-  };
-}
-// Pages used now and then load on first visit.
+// Only the shell and Today are in the start-up download; every other page loads on first visit.
+const DiscoverView = lazyView(() => import('./views/discover/page.js'), 'DiscoverView', 'Discover');
+const CompaniesView = lazyView(() => import('./views/companies.js'), 'CompaniesView', 'Companies');
+const ProfileView = lazyView(() => import('./views/profile.js'), 'ProfileView', 'Profile');
+const DocumentsView = lazyView(() => import('./views/documents.js'), 'DocumentsView', 'Documents');
+const TrackerView = lazyView(() => import('./views/other/tracker.js'), 'TrackerView', 'Tracker');
+const BrowserView = lazyView(() => import('./views/other/browser.js'), 'BrowserView', 'Auto-apply');
+const InterventionsView = lazyView(() => import('./views/other/interventions.js'), 'InterventionsView', 'Interventions');
+const SettingsView = lazyView(() => import('./views/other/settings.js'), 'SettingsView', 'Settings');
+const UsersView = lazyView(() => import('./views/users.js'), 'UsersView', 'Users');
 const ReferralsView = lazyView(() => import('./views/referrals.js'), 'ReferralsView', 'Referrals');
 const CoachView = lazyView(() => import('./views/coach.js'), 'CoachView', 'Proof of work');
 const InterviewView = lazyView(() => import('./views/interview.js'), 'InterviewView', 'Interview prep');
 const MarketView = lazyView(() => import('./views/market.js'), 'MarketView', 'Market insights');
+// Full-screen steps before the app itself.
+const SetupView = lazyView(() => import('./views/setup.js'), 'SetupView', 'Setup', () => html`<${Splash} />`);
+const OnboardingView = lazyView(() => import('./views/onboarding.js'), 'OnboardingView', 'Setup', () => html`<${Splash} />`);
+const AdminStart = lazyView(() => import('./views/adminstart.js'), 'AdminStart', 'Admin', () => html`<${Splash} />`);
+const AdminUsers = lazyView(() => import('./views/adminstart.js'), 'AdminUsers', 'Users', () => html`<${Splash} />`);
 
-// Ordered the way the work flows: who you are → what fits → what you send → where it stands.
-// `tab`: shown in the phone tab bar (the rest sit behind "More").
+// The pages of an ordinary day first, in the order you use them; the occasional ones below.
+// `tab`: shown in the phone tab bar (the rest sit behind its "More" button).
 const NAV_GROUPS = [
-  { label: 'Workflow', items: [
+  { label: 'Every day', items: [
     { page: 'today', label: 'Today', icon: 'bolt', tab: true },       // the daily home: what to do next
-    { page: 'profile', label: 'Profile', icon: 'user', step: 1 },
-    { page: 'discover', label: 'Discover', icon: 'search', step: 2, tab: true },
-    { page: 'companies', label: 'Companies', icon: 'layers' },
+    { page: 'discover', label: 'Discover', icon: 'search', tab: true },
     { page: 'referrals', label: 'Referrals', icon: 'users' },
-    { page: 'documents', label: 'Documents', icon: 'doc', step: 3, tab: true },
-    { page: 'tracker', label: 'Tracker', icon: 'board', step: 4, tab: true },
+    { page: 'documents', label: 'Documents', icon: 'doc', tab: true },
+    { page: 'tracker', label: 'Tracker', icon: 'board', tab: true },
   ] },
-  { label: 'Grow', items: [
+  { label: 'More', items: [
+    { page: 'profile', label: 'Profile', icon: 'user' },
+    { page: 'companies', label: 'Companies', icon: 'layers' },
     { page: 'coach', label: 'Proof of work', icon: 'spark' },
     { page: 'market', label: 'Market', icon: 'chart' },
-  ] },
-  { label: 'Automation', items: [
     { page: 'browser', label: 'Auto-apply', icon: 'globe' },
     { page: 'interventions', label: 'Interventions', icon: 'hand' },
-  ] },
-  { label: 'System', items: [{ page: 'settings', label: 'Settings', icon: 'gear' },
+    { page: 'settings', label: 'Settings', icon: 'gear' },
     { page: 'users', label: 'Users', icon: 'users', admin: true }] },   // prod mode, admin only
 ];
 const VIEWS = {
@@ -137,11 +110,10 @@ function Sidebar() {
       <div class="nav-groups" ref=${groupsRef}>
         ${ind ? html`<span class="nav-ind" aria-hidden="true" style=${{ transform: `translate(${ind.x}px, ${ind.y}px)`, width: `${ind.w}px`, height: `${ind.h}px` }}></span>` : null}
         ${groups.map((g) => html`<div class="nav-group" key=${g.label}>
-        <div class="nav-label nav-group-label" id=${`ng-${g.label}`}>${g.label}</div>
-        <ul class="nav" aria-labelledby=${`ng-${g.label}`}>${g.items.map((n) => html`<li key=${n.page}><a href=${`#/${n.page}`} class=${route.page === n.page ? 'active' : ''}
+        <div class="nav-label nav-group-label" id=${`ng-${g.items[0].page}`}>${g.label}</div>
+        <ul class="nav" aria-labelledby=${`ng-${g.items[0].page}`}>${g.items.map((n) => html`<li key=${n.page}><a href=${`#/${n.page}`} class=${route.page === n.page ? 'active' : ''}
           aria-current=${route.page === n.page ? 'page' : undefined} title=${n.label}>
           <${Icon} name=${n.icon} size=${18} /><span class="lbl">${n.label}</span>
-          ${n.step ? html`<span class="nav-step" aria-hidden="true">${n.step}</span>` : null}
           ${n.page === 'discover' && runActive ? html`<span class="dot" aria-label="Search running"></span>` : null}
           ${n.page === 'companies' && watchActive ? html`<span class="dot" aria-label="Watchlist check running"></span>` : null}
           ${n.page === 'interventions' && ivCount ? html`<span class="nav-count">${ivCount}</span>` : null}</a></li>`)}</ul>
@@ -208,8 +180,8 @@ function TabBar() {
     ${open ? html`<div class="nav-sheet-backdrop" onClick=${() => setOpen(false)}></div>
       <div class="nav-sheet" id="nav-sheet" role="dialog" aria-modal="true" aria-label="All pages" ref=${sheetRef}>
         ${groups.map((g) => html`<div class="nav-sheet-group" key=${g.label}>
-          <div class="nav-label" id=${`ns-${g.label}`}>${g.label}</div>
-          <ul class="nav-sheet-list" aria-labelledby=${`ns-${g.label}`}>${g.items.map((n) => html`<li key=${n.page}>
+          <div class="nav-label" id=${`ns-${g.items[0].page}`}>${g.label}</div>
+          <ul class="nav-sheet-list" aria-labelledby=${`ns-${g.items[0].page}`}>${g.items.map((n) => html`<li key=${n.page}>
             <a href=${`#/${n.page}`} class=${route.page === n.page ? 'active' : ''} aria-current=${route.page === n.page ? 'page' : undefined}
               onClick=${() => setOpen(false)}>
               <${Icon} name=${n.icon} size=${18} /><span>${n.label}</span>
@@ -259,6 +231,8 @@ function Root() {
   const motion = useStore((s) => s.motion);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   useEffect(() => { document.documentElement.dataset.motion = motion; }, [motion]);
+  // Discover is where Today and setup lead next: fetch it while the browser is idle, so opening it is instant.
+  useEffect(() => { if (phase === 'ready' || phase === 'onboarding') (window.requestIdleCallback || setTimeout)(DiscoverView.preload); }, [phase]);
   return html`<${Ambient} />
     ${phase === 'booting' ? html`<${Splash} />` : phase === 'error' ? html`<${BootError} />` : phase === 'setup' ? html`<${SetupView} />` : phase === 'pick' ? html`<${PeoplePicker} />` : phase === 'admin' ? html`<${AdminStart} />` : phase === 'admin-users' ? html`<${AdminUsers} />` : phase === 'onboarding' ? html`<${OnboardingView} />` : html`<${AppShell} />`}
     <${ConfirmDialog} /><${Toasts} />`;

@@ -10,6 +10,7 @@ format, so a small httpx client is simpler and fully under our control.
 from __future__ import annotations
 
 import time
+import weakref
 from typing import Any, Optional
 
 import httpx
@@ -61,22 +62,36 @@ LLM7_FREE_SELECTORS = ("fast", "default")
 KILO_REASONING_REQUIRED = frozenset({"meta/muse-ember-1.1:free"})
 
 
+KILO_THINKING: dict[str, dict] = {}        # model -> its switch, from Kilo's live list (config/models.py _sync_kilo)
+
+
+def kilo_thinking(entry: dict) -> dict:
+    """Thinking off, or as low as this model goes, read from its entry in Kilo's list."""
+    variants = [v.get("reasoning") or {} for v in ((entry.get("opencode") or {}).get("variants") or {}).values() if isinstance(v, dict)]
+    if not variants or any(v.get("enabled") is False for v in variants):
+        return KILO_EXTRA
+    low = next((v for e in ("minimal", "low") for v in variants if v.get("effort") == e), None)
+    return {"reasoning": low} if low else {}
+
+
 def kilo_extra(model: str) -> dict:
     """The thinking switch for one Kilo model (empty for a model whose reasoning cannot be turned off)."""
+    if model in KILO_THINKING:
+        return KILO_THINKING[model]
     return {} if model in KILO_REASONING_REQUIRED else KILO_EXTRA
 
 
-_pool: Optional[tuple[Any, httpx.AsyncClient]] = None
+_pools: weakref.WeakKeyDictionary[Any, httpx.AsyncClient] = weakref.WeakKeyDictionary()     # event loop -> client
 
 
 def _client() -> httpx.AsyncClient:
     """Reused per event loop: AI calls to the same provider skip a fresh TLS handshake every time."""
     import asyncio
-    global _pool
-    loop = asyncio.get_running_loop()
-    if _pool is None or _pool[0] is not loop or _pool[1].is_closed:
-        _pool = (loop, httpx.AsyncClient(limits=httpx.Limits(max_connections=20, keepalive_expiry=60)))
-    return _pool[1]
+    loop = asyncio.get_running_loop()       # the server's or the browser worker's: each keeps its own open client
+    client = _pools.get(loop)
+    if client is None or client.is_closed:
+        client = _pools[loop] = httpx.AsyncClient(limits=httpx.Limits(max_connections=20, keepalive_expiry=60))
+    return client
 
 
 async def chat(base: str, model: str, messages: list[dict], *, key: Optional[str] = None, max_tokens: int = 1024,

@@ -3,7 +3,7 @@
 @media (max-width: 1180px) {
   .shell { grid-template-columns: 76px minmax(0, 1fr); }
   .sidebar-card { padding: 16px 8px 10px; }
-  .brand-name, .nav a span.lbl, .nav-label, .me-text, .nav-step { display: none; }
+  .brand-name, .nav a span.lbl, .nav-label, .me-text { display: none; }
   .brand { justify-content: center; padding: 0 0 14px; }
   .nav a { justify-content: center; padding: 11px; }
   .nav .dot, .nav-count { position: absolute; margin: 0; top: 6px; right: 6px; }
