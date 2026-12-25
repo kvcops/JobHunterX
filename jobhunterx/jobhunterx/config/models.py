@@ -20,6 +20,7 @@ import json
 import os
 import re
 import time
+import weakref
 from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -31,29 +32,21 @@ log = get_logger("models")
 
 # rpm / rph / rpd = requests per minute / hour / day; tpm / tpd = tokens per minute / day. None = not limited (or unknown).
 CATALOG: list[dict[str, Any]] = [
-    # Kilo Gateway free pool — no API key, no card. 200 requests/hour per model per IP. Re-checked 8 Dec 2026 against the live
-    # catalog (GET /api/gateway/models, 475 models) and two rounds of live calls (JSON extraction + a fact-keeping bullet rewrite):
-    #   Nemotron 3.5 Lightning 1.3-1.5 s · Nemotron 3 Nano Omni 1.2-1.8 s · Nemotron 3.5 Super VL 1.2-9 s (cold starts up to ~40 s)
-    #   · Nemotron 3 Ultra 1.7-10 s (one 49 s outlier) · Muse Ember 1.1 1.9-17 s · kilo-auto/free 4-19 s (routes to the above).
-    #   All kept every fact in the rewrite test, twice.
-    # Removed by Kilo (404 "does not exist"): Nemotron 3 Super 120B, Laguna S 2.1, Dots 3 Note, North Mini Code, Xing 4.0.
-    # Left out: Gemma 4 / Particle 1 (429 "rate-limited upstream" on every try; Gemma is dropped app-wide anyway), Flint 1.1 and
-    # LFM 3 (reasoning cannot be switched off; 40-66 s), openrouter/free (unreliable JSON), stealth/* (temporary, unannounced),
-    # meta/muse-ember-1.1 without ":free" and subq-savant (401 PAID_MODEL_AUTH_REQUIRED). The free set rotates often: the live
-    # /models list is checked at startup, so a model Kilo removes is skipped instead of failing every call.
+    # Kilo Gateway free pool — no API key, no card. These entries are only the starting point: the live list replaces them
+    # (_sync_kilo below), so a model Kilo adds or removes reaches the chains and the Settings page by itself. The names here
+    # are the ones tested by hand (8 Dec 2026: clean JSON, kept every fact), so they keep their place in front of new ones.
+    # Limit: ONE request allowance per IP (per account with a key), shared by all free models (kilo.ai/docs/gateway).
     # NOTE: every free model here may use prompts for training.
-    {"id": "kilo/kilo-auto/free", "name": "Kilo Auto (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+    {"id": "kilo/kilo-auto/free", "name": "Kilo Auto (Kilo, free)", "provider": "kilo", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Kilo routes each request to a free model (Nemotron today). 4-19 s. No key."},
-    {"id": "kilo/nvidia/nemotron-3.5-lightning:free", "name": "Nemotron 3.5 Lightning (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+    {"id": "kilo/nvidia/nemotron-3.5-lightning:free", "name": "Nemotron 3.5 Lightning (Kilo, free)", "provider": "kilo", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Fastest free model, clean JSON, kept every fact; ~1.3 s. No key."},
-    {"id": "kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "name": "Nemotron 3 Ultra 550B (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+    {"id": "kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "name": "Nemotron 3 Ultra 550B (Kilo, free)", "provider": "kilo", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Strongest free model; clean JSON, kept every fact; usually 2-10 s. No key."},
-    {"id": "kilo/nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super VL (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+    {"id": "kilo/nvidia/nemotron-3.5-super-vl:free", "name": "Nemotron 3.5 Super VL (Kilo, free)", "provider": "kilo", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Clean JSON, ~1-9 s; the first call can be a slow cold start. No key."},
-    {"id": "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "name": "Nemotron 3 Nano Omni (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
+    {"id": "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "name": "Nemotron 3 Nano Omni (Kilo, free)", "provider": "kilo", "rpm": None, "rph": None, "rpd": None, "tpm": None, "tpd": None,
      "note": "Small MoE (3B active), ~1.2-1.8 s, kept every fact. No key."},
-    {"id": "kilo/meta/muse-ember-1.1:free", "name": "Muse Ember 1.1 (Kilo, free)", "provider": "kilo", "rpm": None, "rph": 200, "rpd": None, "tpm": None, "tpd": None,
-     "note": "Not a Nemotron (keeps the chain alive if NVIDIA's free endpoints are down). Always reasons; 2-17 s. No key."},
     # LLM7.io free tier — no API key, no account. Re-checked 8 Dec 2026 (GET /v1/models + live calls):
     # * Both old IDs (GLM-5.3-Flash, DeepSeek-V4-Flash-0731) answer 400 "model_unavailable".
     # * usage_based_only is NOT enough to tell free from paid: minimax-m3, kimi-k2.7-code and gpt-oss:120b say
@@ -120,12 +113,15 @@ CATALOG: list[dict[str, Any]] = [
      "note": "Heavy reasoning; very low request rate on the free plan."},
 ]
 BY_ID = {m["id"]: m for m in CATALOG}
+# Not in CATALOG: it answers typed questions only (intelligence/decisions.py), so no chat chain may offer it.
+# Free limits from aistudio.google.com/docs/rate-limits, December 2026.
+DECISION_MODEL = "gemini/gemini-decision-2"
+BY_ID[DECISION_MODEL] = {"id": DECISION_MODEL, "name": "Gemini Decision 2", "provider": "google", "rpm": 200, "rpd": 10_000, "tpm": 50_000, "tpd": None}
 
 # Task → ordered preferences. Unavailable/disabled models are skipped at call time.
 # Live tests (Oct 2026): Gemini 3.5 Flash Lite answers in ~1 s, so it leads every chain.
 # Order: Gemini Flash Lite (fastest, if you have a key) -> Kilo free pool (no key) -> NVIDIA NIM -> Groq -> Mistral -> LLM7.
-# Kilo models are spread across chains so their 200 req/hour per-model budgets add up.
-# NVIDIA NIM (free key): 40 requests/minute for the whole account — about 2,400 an hour against Kilo's 200 an hour per model —
+# NVIDIA NIM (free key): 40 requests/minute for the whole account — about 2,400 an hour against Kilo's 200 or so for all models together —
 # so with a key NIM leads right after Gemini. Without a key these entries are skipped. Thinking is off / low on all of them.
 _NIM_FAST = ["nim/nvidia/nemotron-3.5-lightning-30b-a3b", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
              "nim/nvidia/nemotron-3.5-bolt-e4b", "nim/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
@@ -140,15 +136,13 @@ _NIM_READ = ["nim/mistralai/mistral-large-4-1t-a52b", "nim/nvidia/nemotron-3.5-s
 # both of which invented nothing. Ultra is left out of writing: it stalled on long prose in the live test.
 _NIM_WRITE = ["nim/mistralai/mistral-large-4-1t-a52b", "nim/nvidia/nemotron-3.5-super-vl-120b-a12b",
               "nim/nvidia/nemotron-3.5-lightning-30b-a3b", "nim/minimaxai/minimax-m3.1-flash"]
-# Kilo (8 Dec 2026): the quick ones first for short tasks, the strong ones first for judgment. Muse Ember is the only free
-# model that is not an NVIDIA Nemotron, so it sits in every Kilo list: one upstream outage cannot empty the whole pool.
+# Kilo: the quick ones first for short tasks, the strong ones first for judgment. New free models join after these (_sync_kilo).
 _KILO_FAST = ["kilo/nvidia/nemotron-3.5-lightning:free", "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-              "kilo/kilo-auto/free", "kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/meta/muse-ember-1.1:free"]
+              "kilo/kilo-auto/free", "kilo/nvidia/nemotron-3.5-super-vl:free"]
 _KILO_SMART = ["kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/kilo-auto/free",
-               "kilo/meta/muse-ember-1.1:free", "kilo/nvidia/nemotron-3.5-lightning:free",
+               "kilo/nvidia/nemotron-3.5-lightning:free",
                "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"]
-_KILO_WRITE = ["kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "kilo/kilo-auto/free",
-               "kilo/meta/muse-ember-1.1:free"]
+_KILO_WRITE = ["kilo/nvidia/nemotron-3.5-super-vl:free", "kilo/nvidia/nemotron-3-ultra-550b-a55b:free", "kilo/kilo-auto/free"]
 # No-key backup after Kilo: LLM7's selectors (one call at a time, small per-client token quota). LLM7 resolves them to a
 # free model that is up, so no LLM7 model ID is hard-coded.
 _LLM7 = ["llm7/fast", "llm7/default"]
@@ -182,7 +176,9 @@ NIM_ACCOUNT = "nim/__account__"   # one shared limiter: NIM's 40 requests/minute
 NIM_ACCOUNT_RPM = 36              # 10% under the documented 40/min, so retries and parallel searches stay inside it
 # Shared limiters for providers whose limits count per client, not per model.
 # LLM7: about one call every 5 s keeps clear of its short per-minute caps.
-ACCOUNT_LIMITERS = {"llm7": ("llm7/__account__", 12)}
+# Kilo: one hourly allowance for all free models; Kilo's own 429 has the last word (KILO_ALLOWANCE_REST_S).
+ACCOUNT_LIMITERS: dict[str, tuple[str, Optional[int]]] = {"llm7": ("llm7/__account__", 12), "kilo": ("kilo/__account__", None)}
+KILO_FREE_PER_HOUR = 200
 
 
 # Measured with a free NIM key (29 Oct 2026, streaming, ~500-token answers): generation speed in tokens/s, seconds to the
@@ -236,7 +232,7 @@ def limits(model: str) -> dict[str, Optional[int]]:
         return {"rpm": NIM_ACCOUNT_RPM, "rph": None, "rpd": None, "tpm": None, "tpd": None}
     for lid, rpm in ACCOUNT_LIMITERS.values():
         if model == lid:
-            return {"rpm": rpm, "rph": None, "rpd": None, "tpm": None, "tpd": None}
+            return {"rpm": rpm, "rph": KILO_FREE_PER_HOUR if lid.startswith("kilo/") else None, "rpd": None, "tpm": None, "tpd": None}
     base = {k: BY_ID.get(model, {}).get(k) for k in ("rpm", "rph", "rpd", "tpm", "tpd")}
     raw = os.getenv("MODEL_LIMITS_JSON") or getattr(get_settings(), "model_limits_json", "") or ""
     if raw:
@@ -285,6 +281,129 @@ def llm7_is_free(entry: dict) -> bool:
     return entry.get("model_type", "chat") == "chat"
 
 
+# --- Kilo's free models, straight from its live list ---------------------------------------------------------------
+_KILO_KNOWN = {m["id"]: m for m in CATALOG if m["provider"] == "kilo"}      # tested by hand: name, note and chain place kept
+_BASE_CHAINS = {k: list(v) for k, v in CHAINS.items()}
+# Offered in Settings, never picked automatically: "~x" repeats another entry, a router hides which model answers, and a
+# stealth model hides who runs it (a resume should not go there unasked).
+_KILO_MANUAL = ("~", "openrouter/", "stealth/")
+KILO_TEST_KEEP_S = 7 * 86400
+_kilo_new: list[str] = []            # free models not tested by hand, in Kilo's order
+_kilo_tasks: set = set()
+_kilo_store = None
+
+
+def _kilo_tests():
+    """{model id: seconds its quick test took, -1 = failed}, remembered on disk for a week."""
+    global _kilo_store
+    if _kilo_store is None:
+        from jobhunterx.config import capacity
+        _kilo_store = capacity.disk_cache(get_settings().cache_full_path / "kilo_models", 4)
+    return _kilo_store
+
+
+def _sync_kilo(data: list[dict]) -> None:
+    """Rebuild the Kilo part of the catalog and of every chain from Kilo's own list."""
+    from jobhunterx.config import openai_compat as oc
+    free = [m for m in data if isinstance(m, dict) and m.get("id") and m.get("isFree", str(m["id"]).endswith(":free"))
+            and "text" in ((m.get("architecture") or {}).get("output_modalities") or ["text"])]
+    if not free:
+        return                       # an empty or changed answer: keep what works
+    free.sort(key=lambda m: m.get("preferredIndex") or 999)
+    oc.KILO_THINKING.clear()
+    oc.KILO_THINKING.update({m["id"]: oc.kilo_thinking(m) for m in free})
+    entries = []
+    for m in free:
+        mid = f"kilo/{m['id']}"
+        name = re.sub(r"\s*\(free\)\s*$", "", str(m.get("name") or m["id"]), flags=re.I).split(": ", 1)[-1]
+        entries.append(_KILO_KNOWN.get(mid) or {"id": mid, "name": f"{name} (Kilo, free)", "provider": "kilo", "rpm": None, "rph": None,
+                                                "rpd": None, "tpm": None, "tpd": None, "note": ""})
+    ids = {m["id"] for m in entries}
+    _kilo_new[:] = [m["id"] for m in entries if m["id"] not in _KILO_KNOWN]
+    for old in [k for k, m in BY_ID.items() if m["provider"] == "kilo" and k not in ids]:
+        del BY_ID[old]
+    BY_ID.update({m["id"]: m for m in entries})
+    CATALOG[:] = entries + [m for m in CATALOG if m["provider"] != "kilo"]
+    _kilo_chains()
+
+
+def _kilo_chains() -> None:
+    """Every chain: the hand-tested Kilo models that are still free, then new ones that passed the quick test, fastest first."""
+    tests = _kilo_tests()
+    took = {}
+    for mid in _kilo_new:
+        t = tests.get(mid)
+        manual = mid.split("/", 1)[1].startswith(_KILO_MANUAL)
+        BY_ID[mid]["tag"] = ("only used if you pick it" if manual else "new, not tested yet" if t is None
+                             else "failed the quick test" if t < 0 else "")
+        if t is not None and t >= 0 and not manual:
+            took[mid] = t
+    fresh = sorted(took, key=took.get)
+    for name, base in _BASE_CHAINS.items():
+        last = max((i for i, m in enumerate(base) if m.startswith("kilo/")), default=-1)
+        out: list[str] = []
+        for i, m in enumerate(base):
+            if not m.startswith("kilo/") or m in BY_ID:
+                out.append(m)
+            if i == last:
+                out += fresh
+        CHAINS[name][:] = out
+
+
+def kilo_new_models() -> list[str]:
+    """New free models that passed the quick test (for the browser agent, which has its own list)."""
+    return [m for m in CHAINS["reasoning"] if m in _kilo_new]
+
+
+async def _test_new_kilo() -> None:
+    """Ask each new free model one small made-up question. Only a right answer in reasonable time puts it in the chains."""
+    from jobhunterx.config import openai_compat as oc
+    BACKGROUND.set(True)
+    key, tests = provider_key("kilo"), _kilo_tests()
+    ask = [{"role": "user", "content": 'Return ONLY a JSON object {"years_min": number, "skills": [strings]} for this job: "Junior Backend '
+                                       'Engineer. 1-3 years of experience. You must know Python, FastAPI and PostgreSQL."'}]
+    for mid in list(_kilo_new):
+        model = mid.split("/", 1)[1]
+        if model.startswith(_KILO_MANUAL) or tests.get(mid) is not None:
+            continue
+        if resting(mid) or budget("kilo/__account__").exhausted():
+            break                    # no allowance now: the next refresh carries on
+        took = -1.0
+        t0 = time.monotonic()
+        try:
+            await budget("kilo/__account__").acquire(0)
+            out = await asyncio.wait_for(oc.chat(oc.KILO_BASE, model, ask, key=None if key == KILO_FREE else key, max_tokens=1500,
+                                                 timeout=KILO_TEST_MAX_S, extra=oc.kilo_extra(model)), KILO_TEST_MAX_S)
+            text = out["content"]
+            got = json.loads(text[text.find("{"):text.rfind("}") + 1])
+            skills = {str(s).strip().lower() for s in got["skills"]}
+            if float(got["years_min"]) == 1 and skills == {"python", "fastapi", "postgresql"}:
+                took = round(time.monotonic() - t0, 1)
+        except oc.ChatError as exc:
+            if exc.status == 429 or exc.status >= 500:
+                mark_failure(mid, str(exc))       # busy, not bad: ask again at the next refresh
+                continue
+        except (asyncio.TimeoutError, ValueError, KeyError, TypeError):
+            pass
+        except Exception as exc:                  # no network: says nothing about the model
+            log.info("kilo_test_skipped", model=mid, error=str(exc)[:120])
+            continue
+        tests.set(mid, took, expire=KILO_TEST_KEEP_S)
+        log.info("kilo_model_tested", model=mid, seconds=took)
+    _kilo_chains()
+
+
+KILO_TEST_MAX_S = 25.0
+
+
+def _start_kilo_tests() -> None:
+    from jobhunterx.config import app_state
+    if _kilo_new and not _kilo_tasks and provider_key("kilo") and app_state.llm_provider_enabled("kilo"):
+        task = asyncio.create_task(_test_new_kilo())       # returns at once when every new model has a result
+        _kilo_tasks.add(task)                              # the loop only holds weak references
+        task.add_done_callback(_kilo_tasks.discard)
+
+
 async def _list_provider(provider: str, key: str) -> list[str]:
     if provider == "google":
         # plain REST: listing models must not load the whole Google SDK (tens of MB) at startup
@@ -308,6 +427,8 @@ async def _list_provider(provider: str, key: str) -> list[str]:
         base, prefix = {"kilo": (oc.KILO_BASE, "kilo"), "nvidia": (oc.NIM_BASE, "nim"),
                         "llm7": (oc.LLM7_BASE, "llm7")}[provider]
         data = await oc.list_models(base, None if key == KILO_FREE else key)
+        if provider == "kilo":
+            _sync_kilo(data)
         ids = [f"{prefix}/{m['id']}" for m in data if isinstance(m, dict) and m.get("id")
                and not (provider == "llm7" and not llm7_is_free(m))]
         if provider == "llm7":
@@ -346,16 +467,29 @@ async def refresh_available(force: bool = False) -> dict[str, dict[str, Any]]:
                 _available.pop(provider, None)
                 continue
             cur = _available.get(provider)
-            if cur and not force and now - cur["at"] < _TTL_S and not cur.get("error"):
+            if cur and not force and now - cur["at"] < (60 if cur.get("error") else _TTL_S):
                 continue
             try:
                 ids = await _list_provider(provider, key)
                 _available[provider] = {"ids": set(ids), "all": sorted(set(ids)), "at": now, "error": None}
                 log.info("models_discovered", provider=provider, count=len(ids))
+                if provider == "kilo":
+                    _start_kilo_tests()
             except Exception as exc:   # network / auth problems must never block calls
                 _available[provider] = {"ids": set(), "all": [], "at": now, "error": str(exc)[:200]}
                 log.warning("models_discovery_failed", provider=provider, error=str(exc)[:200])
     return _available
+
+
+async def keep_fresh() -> None:
+    """While the app runs: look again whenever the cached lists run out, so new models appear without a restart."""
+    while True:
+        try:
+            await refresh_available()              # asks the providers only when the cached lists ran out
+            _start_kilo_tests()                    # those the used-up allowance left untested
+        except Exception as exc:
+            log.warning("models_refresh_failed", error=str(exc)[:200])
+        await asyncio.sleep(1800)
 
 
 def is_listed(model: str) -> Optional[bool]:
@@ -384,7 +518,7 @@ BACKGROUND: contextvars.ContextVar[bool] = contextvars.ContextVar("llm_backgroun
 class _ModelBudget:
     def __init__(self, model: str):
         self.model = model
-        self.lock = asyncio.Lock()
+        self._locks: weakref.WeakKeyDictionary[Any, asyncio.Lock] = weakref.WeakKeyDictionary()
         self.last = 0.0
         self.window: deque[tuple[float, int]] = deque()
         self.hour: deque[float] = deque()      # request times in the last hour (per-hour limits like Kilo's)
@@ -393,6 +527,11 @@ class _ModelBudget:
         self.tok_today = 0
         self.waiting = 0                       # calls queued for this model right now
         self.urgent = 0                        # of those, calls someone is waiting on (not BACKGROUND)
+
+    @property
+    def lock(self) -> asyncio.Lock:
+        """One per event loop (server, browser worker): a lock two loops wait on raises RuntimeError."""
+        return self._locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
 
     def _roll_day(self) -> None:
         d = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -468,8 +607,10 @@ class _ModelBudget:
                     break
                 await asyncio.sleep(max(0.5, 60 - (now - self.window[0][0])))
         self.last = time.monotonic()
-        self.window.append((self.last, est_tokens))
-        self.hour.append(self.last)
+        if lim["tpm"]:                 # only limits that are checked are recorded: nothing else ever empties these
+            self.window.append((self.last, est_tokens))
+        if lim.get("rph"):
+            self.hour.append(self.last)
         self._roll_day()
         self.req_today += 1
 
@@ -635,6 +776,13 @@ def _non_gemini_failure(model: str, e: str) -> Optional[float]:
         _health[model] = {"trips": 1, "until": time.monotonic() + 6 * 3600, "why": "now needs a paid key"}
         log.warning("model_needs_key", model=model)
         return 6 * 3600.0
+    if model.startswith("kilo/") and ("promotion_model_limit_reached" in e or "account_quota" in e):
+        # the allowance is shared by every free Kilo model: trying the next one would only fail the same way
+        hint = re.search(r"retry after (\d+)", e)
+        rest = min(3600.0, max(60.0, float(hint.group(1)))) if hint else KILO_ALLOWANCE_REST_S
+        _provider_rest["kilo" + _scope()] = time.monotonic() + rest
+        log.warning("kilo_allowance_used", rest_s=int(rest))
+        return rest
     if model.startswith("llm7/") and "429" in e:
         # the quota counts per client, not per model: rest every LLM7 model for as long as LLM7 says (capped at 6 h)
         m = _LLM7_QUOTA.search(e)
@@ -649,6 +797,7 @@ def _non_gemini_failure(model: str, e: str) -> Optional[float]:
 _provider_rest: dict[str, float] = {}           # provider+scope -> until (a whole provider rate limited)
 _nim_429s: dict[str, deque] = {}                 # scope -> recent (time, model) NIM 429s
 NIM_ACCOUNT_REST_S = 45.0
+KILO_ALLOWANCE_REST_S = 600.0      # Kilo does not say when the shared allowance returns: look again every 10 minutes
 
 
 def _nim_account_limited(model: str) -> bool:
@@ -666,7 +815,8 @@ def resting(model: str) -> Optional[str]:
     sc = _scope()
     until = _provider_rest.get(provider_of(model) + sc, 0.0)
     if until > now:
-        return f"resting {max(1, round((until - now) / 60))} min — the provider is rate limiting this key"
+        return f"resting {max(1, round((until - now) / 60))} min — " + ("Kilo's free allowance is used up" if model.startswith("kilo/")
+                                                                               else "the provider is rate limiting this key")
     hits = [h for h in (_health.get(model), _health.get(model + sc) if sc else None) if h and h["until"] > now]
     if not hits:
         return None          # rest is over: try it again (trips are kept, so a new failure rests it longer)

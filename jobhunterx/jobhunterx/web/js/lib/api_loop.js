@@ -8,6 +8,9 @@ export const loopApi = {
   // Today: ranked queue + counters
   today: (limit, o) => request('/today', { query: { limit }, ...o }),
 
+  workTypesAnswered: (o) => request('/today/work-types', { method: 'POST', ...o }),
+  jobAge: (o) => request('/job-age', o),
+
   // follow-ups after applying (max 2; first 7+ days after applying, next 5+ days later)
   followupState: (jobId, o) => request(`/applications/${enc(jobId)}/followup`, o),
   followupDraft: (jobId, o) => request(`/applications/${enc(jobId)}/followup/draft`, { method: 'POST', timeout: 60_000, ...o }),
@@ -29,6 +32,9 @@ export const loopApi = {
     form.append('file', file);
     return request('/referrals/import', { method: 'POST', form, timeout: 120_000, ...o });
   },
+  // "Who do you know here?": contact + ask in one step, or "nobody" (not asked again)
+  knowSomeone: (body, o) => request('/referrals/know', { method: 'POST', body, ...o }),
+  knowNobody: (jobId, o) => request('/referrals/nobody', { method: 'POST', body: { job_id: jobId }, ...o }),
   asks: (query, o) => request('/referrals/asks', { query, ...o }),
   createAsk: (body, o) => request('/referrals/asks', { method: 'POST', body, ...o }),
   updateAsk: (id, body, o) => request(`/referrals/asks/${enc(id)}`, { method: 'PATCH', body, ...o }),

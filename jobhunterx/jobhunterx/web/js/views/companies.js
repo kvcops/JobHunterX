@@ -2,6 +2,7 @@
 // checked every few hours, so new roles are caught before the public-job-board crowd arrives.
 import { html, useEffect, useRef, useState } from '../lib/preact.js';
 import { ReconnectingSocket } from '../lib/ws.js';
+import { framePainter } from '../lib/frames.js';
 import { useStore } from '../state/store.js';
 import { api } from '../lib/api.js';
 import {
@@ -9,7 +10,7 @@ import {
 } from '../actions.js';
 import { Button, Badge, Skeleton, ErrorBox, EmptyState, PageHead, Tabs, Icon, Monogram, Notice, Spinner, Portal } from '../components/ui.js';
 import { CompanySection } from './jobdetail.js';
-import { runProgress } from './discover.js';
+import { runProgress } from './discover/run_status.js';
 import { safeUrl, fmtDate } from '../lib/format.js';
 import {
   COMPANY_VERDICT_LABEL, COMPANY_VERDICT_TONE, COMPETITION_LABEL, EARLY_CAREER_LABEL, relTime, humanize, plural,
@@ -83,26 +84,15 @@ function MonitorRow({ m, busy }) {
 function useScoutFrames(canvas) {
   const [has, setHas] = useState(false);
   useEffect(() => {
-    const ctx = canvas.current.getContext('2d');
-    const img = new Image();
-    let pending = null; let drawing = false;
-    img.onload = () => {
-      if (!canvas.current) return;
-      if (canvas.current.width !== img.width || canvas.current.height !== img.height) { canvas.current.width = img.width; canvas.current.height = img.height; }
-      ctx.drawImage(img, 0, 0); setHas(true); drawing = false;
-      if (pending) { const p = pending; pending = null; drawing = true; img.src = p; }
-    };
+    const painter = framePainter(canvas, () => setHas(true));
     const sock = new ReconnectingSocket('/ws/scout', {
       onMessage: (m) => {
         if (m.type === 'idle') { setHas(false); return; }
-        if (m.type !== 'frame' || typeof m.data !== 'string') return;
-        const src = `data:image/jpeg;base64,${m.data}`;
-        if (drawing) { pending = src; return; }          // drop stale frames instead of queueing them
-        drawing = true; img.src = src;
+        if (m.type === 'frame' && typeof m.data === 'string') painter.show(m.data);
       },
     });
     sock.connect();
-    return () => sock.close();
+    return () => { sock.close(); painter.stop(); };
   }, []);
   return has;
 }
@@ -276,11 +266,12 @@ function LiveCheck({ run, feed }) {
   const c = run.counts || {};
   return html`<div class="card pad live-check" aria-live="polite">
     <div class="row gap wrap">
-      <span class="live-dot"></span><strong>Checking your watchlist companies now</strong>
+      <span class="live-dot"></span><strong>Watchlist check</strong>
       <span class="muted small">${p && p.label ? p.label : cur ? cur.label : 'Starting…'}</span>
       <span class="grow"></span><span class="live-pct">${pct}%</span>
     </div>
     <div class="mc-bar is-active" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${pct}><div class="mc-fill" style=${{ width: `${pct}%` }}></div></div>
+    <p class="muted small">Reads the companies' own job boards directly. No web searches are used.</p>
     <div class="row gap wrap small muted">
       <span>${c.candidates || 0} openings found</span><span>·</span><span>${c.scored || 0} analysed</span><span>·</span>
       <span class="tone-text-success">${c.recommended || 0} fit you</span>
@@ -324,7 +315,7 @@ export function CompaniesView() {
       <div class="row gap wrap">
         ${d && d.cities && d.cities.length ? html`<span>Your cities: <strong>${d.cities.join(', ')}</strong></span>` : null}
         ${st ? html`<span class="muted small">${st.enabled ? `Auto-check every ${st.interval_hours} h while the app is open` : 'Auto-check is off (Settings → Search tuning)'}</span>` : null}
-        ${last && last.at ? html`<span class="muted small">Last check ${relTime(last.at)}${last.new_fits != null ? ` · ${last.new_fits} new fitting role(s)` : ''}</span>` : null}
+        ${last && last.at ? html`<span class="muted small">Last check ${relTime(last.at)}${last.drop ? ` · ${last.drop.note}` : last.new_fits != null ? ` · ${last.new_fits} new fitting role(s)` : ''}</span>` : null}
         ${last && last.new_fits ? html`<${Button} size="sm" onClick=${() => { setList({ view: 'fresh' }); navigate('#/discover'); }}>See new roles</${Button}>` : null}
         <span class="grow"></span>
         <${Tabs} size="sm" label="Which companies" value=${scope} onChange=${setScope} tabs=${[{ key: 'mine', label: 'My cities' }, { key: 'all', label: 'All researched' }]} />

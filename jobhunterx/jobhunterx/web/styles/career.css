@@ -70,7 +70,11 @@
 
 /* tailored-to panel + "resume for a job" */
 .target-panel { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); font-size: .88rem; }
-.target-panel .kw-miss { color: var(--text); font-weight: 500; }
+.coverage summary { cursor: pointer; font-weight: 500; }
+.cov-group { margin-top: 8px; } .cov-group p { margin: 4px 0 0; }
+.cov-list { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; vertical-align: middle; }
+.cov { padding: 1px 8px; border-radius: 8px; border: 1px solid var(--line); font-size: .8rem; } .cov small { color: var(--text-3); }
+.cov-profile { border-color: color-mix(in srgb, var(--warning) 45%, transparent); background: color-mix(in srgb, var(--warning) 10%, transparent); }
 /* "Documents for any job": wide, two columns (the job | what to create), header and actions fixed, the body
    scrolls only when the window is really short; one column on phones */
 .custom-resume { display: flex; flex-direction: column; width: min(960px, 100%); max-height: calc(100vh - 32px); padding: 0; overflow: hidden; }

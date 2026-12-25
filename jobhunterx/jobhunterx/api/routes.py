@@ -62,6 +62,13 @@ def _uid() -> Optional[str]:
     return user.id if user else None
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+_bg_tasks: set = set()
+
+
+def _spawn(coro) -> None:
+    """Background work nobody awaits. The event loop keeps only weak references to tasks, so hold one until it ends."""
+    _bg_tasks.add(t := asyncio.create_task(coro))
+    t.add_done_callback(_bg_tasks.discard)
 
 
 async def emit(event: dict) -> None:
@@ -323,7 +330,7 @@ async def _envelope_now(profile: Optional[CandidateProfile], previous: Optional[
                 log.warning("snapshot_build_failed", error=str(exc)[:200])
             finally:
                 _building.discard(h)
-        asyncio.create_task(_understand())
+        _spawn(_understand())
     return env
 
 
@@ -394,7 +401,7 @@ async def upload_resume(file: UploadFile = File(...), background: bool = Query(F
             await _process_upload(up, data)
         except Exception:
             pass   # status already published
-    asyncio.create_task(_run())
+    _spawn(_run())
     return {"upload": up}
 
 
@@ -495,8 +502,14 @@ async def rename_person(person_id: str, body: PersonBody):
 async def delete_person(person_id: str):
     if not await storage.get_person(person_id):
         raise HTTPException(404, "Profile not found")
-    if storage.active_person() == person_id:
-        await search_manager.cancel()
+    from jobhunterx.agents import browser_agent as ba
+    await search_manager.cancel_person(person_id)       # work still running would save rows for a profile that is gone
+    for jid, sess in list(ba._sessions.items()):
+        if sess.data.get("person_id") == person_id:
+            try:
+                await ba.close(jid)
+            except Exception as exc:
+                log.warning("close_deleted_profile_browser_failed", error=str(exc)[:120])
     await storage.delete_person(person_id)
     await emit({"type": "people.changed", "data": {"active": storage.active_person()}})
     return await _people_payload()
@@ -593,6 +606,7 @@ async def list_monitors():
 @router.post("/monitors", status_code=201)
 async def add_monitor(body: MonitorIn):
     from jobhunterx.services import monitors
+    await storage.ensure_active_person()
     if any(m["company"].lower() == body.company.strip().lower() and m.get("location", "").lower() == body.location.strip().lower()
            for m in await storage.list_monitors()):
         raise HTTPException(409, f"{body.company} is already watched for that location.")
@@ -631,7 +645,7 @@ async def delete_monitor(monitor_id: str):
 async def check_watchlist():
     from jobhunterx.services.watcher import watcher
     await _profile_or_400()
-    asyncio.create_task(watcher.check_now(emit))
+    _spawn(watcher.check_now(emit))
     return {"status": watcher.status()}
 
 
@@ -640,7 +654,6 @@ async def check_watchlist():
 # ---------------------------------------------------------------------------
 
 _reassessed: set[str] = set()      # profiles whose jobs were brought up to the current matcher in this process
-_bg_tasks: set = set()
 
 
 async def _refresh_outdated_once() -> None:
@@ -673,23 +686,29 @@ async def _refresh_outdated_once() -> None:
                 log.info("jobs_relinked", count=n)
         except Exception as exc:
             log.warning("jobs_relink_failed", error=str(exc)[:160])
-    _bg_tasks.add(t := asyncio.create_task(relink()))
-    t.add_done_callback(_bg_tasks.discard)
+    _spawn(relink())
 
 
 @router.get("/jobs")
-async def list_jobs(view: str = "recommended", run_id: str = "", q: str = "", work_mode: str = "",
-                    min_score: int = 0, sort: Literal["chance", "score", "reach", "recent"] = "score", limit: int = 200,
-                    offset: int = 0):
-    """One page of jobs (page through with offset; has_more says whether another page exists) plus the tab counts."""
+async def list_jobs(view: str = "recommended", run_id: str = "", q: str = "",
+                    work_mode: Literal["", "remote", "hybrid", "onsite", "unknown"] = "", min_score: int = Query(0, ge=0, le=100),
+                    city: str = Query("", max_length=80), posted_days: int = Query(0, ge=0, le=365),
+                    experience: Literal["", "within"] = "",
+                    job_type: Literal["", "full_time", "internship", "contract"] = "", unstated: bool = False,
+                    sort: Literal["chance", "score", "reach", "recent"] = "score", limit: int = 200, offset: int = 0):
+    """One page of jobs (page through with offset; has_more says whether another page exists) plus the tab counts, with
+    and without the filters."""
     if view not in jobs_svc.VIEWS:
         raise HTTPException(400, f"Unknown view '{view}'")
     await _refresh_outdated_once()
-    items, counts = await jobs_svc.list_jobs(view, await _current_hash(), run_id=run_id, q=q.strip()[:100],
-                                             work_mode=work_mode, min_score=min_score, sort=sort,
-                                             limit=max(1, min(limit, 500)) + 1, offset=max(0, offset))
+    current = await _current_hash()
+    snap = await storage.get_snapshot(current) if current else None      # only for the other names of the person's cities
     lim = max(1, min(limit, 500))
-    return {"jobs": items[:lim], "counts": counts, "has_more": len(items) > lim, "offset": max(0, offset)}
+    items, about = await jobs_svc.list_jobs(view, current, run_id=run_id, q=q.strip()[:100], work_mode=work_mode,
+                                            min_score=min_score, city=city, posted_days=posted_days, experience=experience,
+                                            job_type=job_type, unstated=unstated, places=snap.locations if snap else [],
+                                            sort=sort, limit=lim + 1, offset=max(0, offset))
+    return {"jobs": items[:lim], **about, "has_more": len(items) > lim, "offset": max(0, offset)}
 
 
 async def _detail_or_404(job_id: str) -> dict:
@@ -1426,7 +1445,7 @@ async def update_settings(payload: dict):
         except OSError as exc:
             log.warning("persist_env_failed", error=str(exc))
     if keys_changed:
-        asyncio.create_task(M.refresh_available(force=True))
+        _spawn(M.refresh_available(force=True))
     return await get_settings_masked()
 
 

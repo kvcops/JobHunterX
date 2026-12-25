@@ -10,7 +10,7 @@ const DESKS = [
   { key: 'understand', stages: ['understand'], name: 'Profile analyst', role: 'Reads your profile', icon: 'user', hue: 18, act: 'type',
     metric: (c) => null },
   { key: 'plan', stages: ['plan'], name: 'Planner', role: 'Plans the searches', icon: 'list', hue: 265, act: 'type',
-    metric: (c, run) => (run.plan ? `${run.plan.queries.length} searches planned` : null) },
+    metric: (c, run) => (run.mode === 'watch' ? 'Watchlist check' : run.plan ? `${run.plan.queries.length} searches planned` : null) },
   { key: 'discover', stages: ['discover'], name: 'Scout', role: 'Searches job sites & company boards', icon: 'search', hue: 205, act: 'walk',
     metric: (c) => (c.search_results ? `${c.search_results} results found` : null) },
   { key: 'normalize', stages: ['normalize'], name: 'Reader', role: 'Opens every job page', icon: 'doc', hue: 160, act: 'read',
@@ -187,9 +187,9 @@ function World3D({ run, items, states, lastLine }) {
     });
     for (const el of Object.values(tags.current)) if (el) sizer.current.observe(el);
     import('./world3d.js')
-      .then((m) => { faceFn.current = m.drawFace; return m.createWorld(host.current, { dark: isDark(), reducedMotion: reduced(), onSay, onSelect, talk }); })
+      .then((m) => { if (!alive) return null; faceFn.current = m.drawFace; return m.createWorld(host.current, { dark: isDark(), reducedMotion: reduced(), onSay, onSelect, talk }); })
       .then((w) => {
-        if (!alive) { w.dispose(); return; }
+        if (!alive) { if (w) w.dispose(); return; }
         world.current = w;
         w.setAI(readAI() && serverAI);
         w.onFrame((pos) => {
@@ -266,7 +266,7 @@ function World3D({ run, items, states, lastLine }) {
   const selInfo = selected && world.current ? world.current.info(selected) : null;
   const deskOf = (key) => DESKS.find((d) => STAGE_KEY[d.key] === key) || DESKS[0];
   const stateWord = (st) => (st === 'running' ? 'working now' : st === 'done' ? 'finished' : st === 'failed' ? 'stopped' : 'waiting');
-  useEffect(() => { if (world.current) world.current.setAI(ai && serverAI); }, [ai, serverAI]);
+  useEffect(() => { if (world.current) world.current.setAI(ai && serverAI); }, [ai, serverAI, mode]);
   const toggleAI = () => { if (!serverAI) return; const on = !ai; setAI(on); try { localStorage.setItem(AI_KEY, on ? '1' : '0'); } catch { /* ignore */ } if (world.current) world.current.setAI(on); };
   async function sendAsk(e) {
     e.preventDefault();

@@ -2,9 +2,9 @@
 Next action — the one thing to do about a job now.
 
 A score says whether a job fits. It does not say what to do. The research behind this product
-(docs/research/freshers-getting-shortlisted.md) says early-career people get shortlisted through *speed* (apply within
-24-72 hours, on the employer's own site), *people* (a referral behind every high-value application) and *proof* (one
-public project that shows the missing skill), with at most two polite follow-ups. `decide` turns a job's match, its
+(docs/research/freshers-getting-shortlisted.md) points early-career people to *speed* (small companies' postings close
+fast), *people* (someone who knows your work) and *proof* (one public project that shows the missing skill), with at
+most two polite follow-ups. `decide` turns a job's match, its
 reach and what already happened after applying into one of six actions:
 
     apply_now       good fit, posted under 72 hours ago, on a route where a person reads it
@@ -116,7 +116,7 @@ def _after_applying(rec: dict, status: str, posting: JobPosting, now: datetime) 
     if status == "interviewing" or ev & {"interview", "screen"}:
         when = _parse(rec.get("interview_at"))
         stage = "interview" if (status == "interviewing" or "interview" in ev) else "screening call"
-        reason = f"A {stage} for {what} is on"
+        reason = f"{'An' if stage[:1] in 'aeiou' else 'A'} {stage} for {what} is on"
         reason += f" ({when.strftime('%d %b %Y %H:%M')} UTC)." if when else "."
         reason += " Revise the skills the posting asks for and the project you would walk them through."
         urg = 92 if when and when - now <= timedelta(days=2) else 85
@@ -225,7 +225,7 @@ def decide(posting: JobPosting, match: Optional[MatchAssessment], profile=None, 
         return NextAction(kind="apply_now", label="Apply now", urgency=_clamp(55 + (match.score - 60) / 5),
                           reason=f"{fit_txt}, on the company's own route; the posting date is not shown, so apply soon.")
     return NextAction(kind="referral_first", label="Ask for a referral", urgency=_clamp(45 + (match.score - 60) / 4),
-                      reason=f"{fit_txt}, but {why}. A referral or a note to the hiring team gets it read.")
+                      reason=f"{fit_txt}, but {why}. A referral or a note to the hiring team is a second way in.")
 
 
 def as_dict(a: NextAction) -> dict:

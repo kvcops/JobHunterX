@@ -1,5 +1,7 @@
 // App start and routing: what each page loads when it opens.
 import { api } from '../lib/api.js';
+import { loopApi } from '../lib/api_loop.js';
+import { setAgeLimits } from '../state/domain.js';
 import { getState, setState, setSlice, parseHash } from '../state/store.js';
 import { withTransition, isRestricted, isAdmin } from './core.js';
 import { loadPeople } from './profile.js';
@@ -56,5 +58,6 @@ export async function boot() {
   connectSocket();
   initRouting();
   api.meta().then((m) => setSlice('meta', { status: 'ready', data: m })).catch(() => {});
+  loopApi.jobAge().then(setAgeLimits).catch(() => {});
   await startSession();
 }

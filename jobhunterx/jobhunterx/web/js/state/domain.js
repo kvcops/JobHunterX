@@ -4,47 +4,85 @@ export const RECOMMENDED_VERDICTS = new Set(['strong', 'good', 'stretch']);
 export const APPLIED_STATUSES = new Set(['applied', 'interviewing', 'offer']);
 const DEAD_VALIDATION = new Set(['closed', 'invalid']);
 
-/** Mirror of the server's `view` semantics (API.md) for streamed jobs. */
-export function inView(job, view) {
-  const verdict = job.match ? job.match.verdict : null;
-  const vstatus = job.validation ? job.validation.status : null;
-  switch (view) {
-    case 'all': return true;
-    case 'recommended': return RECOMMENDED_VERDICTS.has(verdict) && !DEAD_VALIDATION.has(vstatus);
-    case 'rejected': return verdict === 'incompatible' || DEAD_VALIDATION.has(vstatus);
-    case 'saved': return !!job.saved;
-    case 'applied': return APPLIED_STATUSES.has(job.tracking_status);
-    case 'fresh': {
-      const seen = Date.parse(job.discovered_at || '');
-      return RECOMMENDED_VERDICTS.has(verdict) && !DEAD_VALIDATION.has(vstatus) && !Number.isNaN(seen) && Date.now() - seen < 48 * 3600e3;
-    }
-    default: return true;
-  }
+// How old a posting may be before the server hides it (intelligence/policy.py, sent by GET /api/job-age). Unknown until
+// it is loaded: nothing is hidden then, and the next list from the server is right anyway.
+let ageLimits = null;
+export function setAgeLimits(limits) { ageLimits = limits; }
+function tooOld(job) {
+  if (!ageLimits) return false;
+  const since = Date.parse(job.posted_at || job.first_seen_at || '');      // no date on the posting: since we found it
+  const early = !!(job.match && job.match.experience && job.match.experience.candidate_label);
+  return Date.now() - since > (early ? ageLimits.early_days : ageLimits.days) * 86400e3;
 }
 
+/** Why a job sits under "Not a fit": 'closed', 'old', 'unfit', or '' when it is worth a look. */
+export function setAside(job) {
+  if (job.validation && DEAD_VALIDATION.has(job.validation.status)) return 'closed';
+  if (job.match && job.match.verdict === 'incompatible') return 'unfit';
+  return tooOld(job) ? 'old' : '';
+}
+
+/** Mirror of the server's `view` semantics (services/jobs.py VIEWS, API.md) for streamed jobs. */
+export function inView(job, view) {
+  if (view === 'saved') return !!job.saved;
+  if (view === 'applied') return APPLIED_STATUSES.has(job.tracking_status);
+  if (/linkedin\.com\/|lnkd\.in\//i.test(job.apply_url || '')) return false;
+  const worth = !setAside(job);
+  if (view === 'rejected') return !worth;
+  if (['rejected', 'archived'].includes(job.tracking_status)) return false;          // finished with: Saved and the tracker keep it
+  if (view === 'all') return worth || !!job.saved || (job.tracking_status || 'new') !== 'new';
+  const floor = !!job.match && job.match.track === 'floor';      // bulk-hiring programmes have their own tab
+  if (view === 'safety_net') return floor && worth;
+  const fits = worth && !floor && !!job.match && RECOMMENDED_VERDICTS.has(job.match.verdict);
+  // first seen, not last seen: an old job found again is not new
+  return view === 'fresh' ? fits && Date.now() - Date.parse(job.first_seen_at || '') < 48 * 3600e3 : fits;
+}
+
+// ---------------------------------------------------------------------------- filters
+export const JOB_TYPES = [['full_time', 'Full-time'], ['internship', 'Internship'], ['contract', 'Contract']];
+export const POSTED_WITHIN = [[1, 'Last 24 hours'], [3, 'Last 3 days'], [7, 'Last 7 days'], [30, 'Last 30 days']];
+export const NO_FILTERS = { q: '', city: '', posted_days: 0, experience: '', job_type: '', work_mode: '', min_score: 0, unstated: false };
+/** Is anything narrowing the list? (`unstated` alone narrows nothing.) */
+export const hasFilters = (list) => Object.keys(NO_FILTERS).some((k) => k !== 'unstated' && (k === 'q' ? list.q.trim() : list[k]));
+
+/** 'internship' | 'contract' | 'full_time' | 'other' | '' (not stated); same reading as the server's JOB_TYPES. */
+export function jobType(job) {
+  const t = (job.employment_type || '').toLowerCase();
+  if (t.includes('intern') || job.seniority === 'intern') return 'internship';
+  if (/contract|temporary/.test(t)) return 'contract';
+  if (t.includes('full')) return 'full_time';
+  return !t || t === 'unknown' ? '' : 'other';
+}
+
+/** Mirror of the server's filters (services/jobs.py list_jobs) for streamed jobs. */
 export function matchesList(job, list) {
   if (!job || !inView(job, list.view)) return false;
-  if (list.work_mode && job.work_mode !== list.work_mode) return false;
-  if (list.min_score && (!job.match || job.match.score < list.min_score)) return false;
-  const q = (list.q || '').trim().toLowerCase();
-  if (q) {
-    const hay = `${job.title} ${job.company} ${job.location} ${(job.locations || []).join(' ')}`.toLowerCase();
-    if (!hay.includes(q)) return false;
-  }
+  const place = `${job.location || ''} ${(job.locations || []).join(' ')}`.toLowerCase();
+  const hay = `${job.title} ${job.company} ${place}`.toLowerCase();
+  if (!(list.q || '').toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;
+  if (list.experience === 'within' && job.match && job.match.years_out_of_reach) return false;
+  const passes = (stated, ok) => (stated ? ok : list.unstated);        // a detail the posting does not state
+  if (list.min_score && !passes(!!job.match, job.match && job.match.score >= list.min_score)) return false;
+  if (list.work_mode && !passes(job.work_mode && job.work_mode !== 'unknown', job.work_mode === list.work_mode)) return false;
+  if (list.job_type && !passes(jobType(job), jobType(job) === list.job_type)) return false;
+  if (list.posted_days && !passes(job.posted_at, Date.now() - Date.parse(job.posted_at) <= list.posted_days * 86400e3)) return false;
+  if (list.city && !passes(place.trim(), (list.cityForms.length ? list.cityForms : [list.city.toLowerCase()]).some((f) => place.includes(f)))) return false;
   return true;
 }
 
 function ts(job) {
-  const d = Date.parse(job.posted_at || job.discovered_at || '');
+  const d = Date.parse(job.posted_at || job.first_seen_at || job.discovered_at || '');
   return Number.isNaN(d) ? 0 : d;
 }
 
 const fit = (j) => (j.match ? j.match.score : -1);
 const reach = (j) => (j.reach ? j.reach.score : 50);
 
-export function compareJobs(sort) {
+const ruledOut = (j) => (j.match && j.match.verdict === 'incompatible' ? 1 : 0);
+
+function byOrder(sort) {
   if (sort === 'recent') return (a, b) => ts(b) - ts(a);
-  if (sort === 'reach') return (a, b) => reach(b) - reach(a) || fit(b) - fit(a);
+  if (sort === 'reach') return (a, b) => reach(b) - reach(a) || fit(b) - fit(a) || ts(b) - ts(a);
   // "chance": fit says you should apply, reach says someone will read it — mirrors the server's blend
   if (sort === 'chance') return (a, b) => (Math.max(fit(b), 0) * 0.6 + reach(b) * 0.4) - (Math.max(fit(a), 0) * 0.6 + reach(a) * 0.4) || ts(b) - ts(a);
   return (a, b) => {
@@ -54,8 +92,10 @@ export function compareJobs(sort) {
   };
 }
 
-export function sortIds(ids, byId, sort) {
-  const cmp = compareJobs(sort);
+export function sortIds(ids, byId, sort, view) {
+  const order = byOrder(sort);
+  // "All" keeps saved jobs that are not a fit: never above one you can apply to, whatever the order (as on the server)
+  const cmp = view === 'all' ? (a, b) => ruledOut(a) - ruledOut(b) || order(a, b) : order;
   return ids.filter((id) => byId[id]).sort((a, b) => cmp(byId[a], byId[b]));
 }
 
@@ -69,6 +109,7 @@ export function summaryFromDetail(d) {
     required_total: (m.matched_required || []).length + (m.missing_required || []).length,
     missing_required: (m.missing_required || []).slice(0, 5),
     experience: m.experience, rejected_reasons: m.rejected_reasons || [],
+    years_out_of_reach: (m.hard_constraints || []).some((c) => c.key === 'experience' && c.status === 'fail'),
     track: m.track || 'main', scam: m.scam || null,
   } : null;
   const r = m && m.reach;
@@ -87,7 +128,8 @@ export function summaryFromDetail(d) {
 
 // Fields of a JobSummary that are safe to copy into a cached JobDetail
 // (match / validation have different shapes and must not be merged).
-export const SUMMARY_SAFE_FIELDS = ['saved', 'tracking_status', 'pipeline_status', 'match_stale', 'documents', 'run_id', 'title', 'company', 'location'];
+export const SUMMARY_SAFE_FIELDS = ['saved', 'tracking_status', 'pipeline_status', 'match_stale', 'documents', 'run_id', 'title', 'company', 'location',
+  'next_action', 'outcome'];
 
 export function genKey(jobId, kind) { return `${jobId || 'cv'}:${kind}`; }
 

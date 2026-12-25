@@ -1,8 +1,8 @@
 // Jobs: the list, a job's detail, saving / tracking / outcomes, the tracker.
 import { api, isAbortError } from '../lib/api.js';
 import { getState, setState, setSlice, setEntry, setPending } from '../state/store.js';
-import { summaryFromDetail } from '../state/domain.js';
-import { toast, errorText, confirmAction, navigate, upsertJobs, reconcileListMembership, removeJobs } from './core.js';
+import { summaryFromDetail, NO_FILTERS } from '../state/domain.js';
+import { toast, errorText, confirmAction, upsertJobs, reconcileListMembership, removeJobs } from './core.js';
 
 // ---------------------------------------------------------------------------
 // Job list (sequenced; a slower old response can never overwrite a newer one)
@@ -10,24 +10,52 @@ import { toast, errorText, confirmAction, navigate, upsertJobs, reconcileListMem
 let listSeq = 0;
 let listCtrl = null;
 export function setList(partial) {
-  setSlice('list', partial);
+  setSlice('list', { ...partial, stale: true });
+  saveFilters();
   loadList();
 }
+/** Remove every filter; the tab, the order and "latest search only" stay. */
+export const clearFilters = () => setList({ ...NO_FILTERS });
+
+// The filters and the order survive a page refresh and a profile switch (each profile has its own). The search box does not.
+const KEPT = ['city', 'posted_days', 'experience', 'job_type', 'work_mode', 'min_score', 'unstated', 'sort'];
+const filtersKey = () => `jhx-filters:${getState().people.active || ''}`;
+function saveFilters() {
+  const l = getState().list;
+  try { localStorage.setItem(filtersKey(), JSON.stringify(Object.fromEntries(KEPT.map((k) => [k, l[k]])))); } catch { /* storage unavailable */ }
+}
+export function restoreFilters() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(filtersKey()) || '{}');
+    const l = getState().list;
+    setSlice('list', Object.fromEntries(KEPT.filter((k) => typeof saved[k] === typeof l[k]).map((k) => [k, saved[k]])));
+  } catch { /* nothing usable stored: no filters */ }
+}
 function listQuery(l, extra = {}) {
-  return { view: l.view, q: l.q, work_mode: l.work_mode, min_score: l.min_score || '', sort: l.sort,
+  return { view: l.view, q: l.q, city: l.city, posted_days: l.posted_days || '', experience: l.experience, job_type: l.job_type,
+    work_mode: l.work_mode, min_score: l.min_score || '', unstated: l.unstated ? 'true' : '', sort: l.sort,
     run_id: l.scope === 'run' ? l.runId : '', ...extra };
 }
+const about = (res) => ({ counts: res.counts, totals: res.totals || res.counts, unstated_more: res.unstated || 0,
+  cities: res.cities || [], cityForms: res.city_forms || [] });
 // Tab counts while jobs stream in: one small request at most every ~1.5 s, same filters as the list.
 let countsTimer = null;
 export function refreshCountsSoon() {
   if (countsTimer) return;
   countsTimer = setTimeout(async () => {
     countsTimer = null;
+    const seq = listSeq;
     try {
       const res = await api.listJobs(listQuery(getState().list, { limit: 1 }));
-      setSlice('list', { counts: res.counts });
+      if (seq !== listSeq) return;                                // other filters or another profile by now
+      setSlice('list', about(res));
     } catch { /* the next full load corrects it */ }
   }, 1500);
+}
+/** One job changed (saved, moved, re-scored, streamed in): fix its place in the list and the tab counts. */
+export function jobChanged(jobId) {
+  reconcileListMembership(getState().jobs.byId[jobId]);
+  refreshCountsSoon();
 }
 // The list arrives in pages: the first one at once, the next when you scroll near the end (see loadMoreList).
 const PAGE = 100;
@@ -38,13 +66,16 @@ export async function loadList() {
   const l = getState().list;
   setSlice('list', { status: 'loading', error: null });
   try {
-    const res = await api.listJobs(listQuery(l, { limit: PAGE }), { signal: listCtrl.signal });
+    // a reload of the same list brings back every page already scrolled through, so your place is kept
+    const limit = l.stale ? PAGE : Math.min(500, Math.max(PAGE, l.ids.length));
+    const res = await api.listJobs(listQuery(l, { limit }), { signal: listCtrl.signal });
     if (seq !== listSeq) return;
     upsertJobs(res.jobs);
-    setSlice('list', { status: 'ready', ids: res.jobs.map((j) => j.id), counts: res.counts, hasMore: !!res.has_more, more: false });
+    setSlice('list', { ...about(res), status: 'ready', ids: res.jobs.map((j) => j.id), hasMore: !!res.has_more, more: false, stale: false });
   } catch (err) {
     if (isAbortError(err) || seq !== listSeq) return;
-    setSlice('list', { status: 'error', error: errorText(err) });
+    // jobs of the previous tab or filters must not stand under this one
+    setSlice('list', (cur) => ({ ...cur, status: 'error', error: errorText(err), ids: cur.stale ? [] : cur.ids, hasMore: !cur.stale && cur.hasMore }));
   }
 }
 export async function loadMoreList() {
@@ -58,7 +89,7 @@ export async function loadMoreList() {
     upsertJobs(res.jobs);
     const have = new Set(getState().list.ids);
     setSlice('list', { ids: [...getState().list.ids, ...res.jobs.map((j) => j.id).filter((id) => !have.has(id))],
-      counts: res.counts, hasMore: !!res.has_more, more: false });
+      ...about(res), hasMore: !!res.has_more, more: false });
   } catch (err) {
     if (seq === listSeq) setSlice('list', { more: false, hasMore: !isAbortError(err) && l.hasMore });
   }
@@ -81,6 +112,8 @@ export async function loadDetail(jobId, { silent = false } = {}) {
   } catch (err) {
     if (isAbortError(err)) return;
     setEntry('details', jobId, (d) => ({ ...(d || {}), status: 'error', error: errorText(err) }));
+  } finally {
+    if (detailCtrl[jobId] === ctrl) delete detailCtrl[jobId];
   }
 }
 export async function toggleSaved(jobId) {
@@ -94,7 +127,7 @@ export async function toggleSaved(jobId) {
   try {
     const res = want ? await api.saveJob(jobId) : await api.unsaveJob(jobId);
     upsertJobs([res.job]);
-    reconcileListMembership(getState().jobs.byId[jobId]);
+    jobChanged(jobId);
   } catch (err) {
     upsertJobs([{ id: jobId, saved: !want }]);
     toast(`Could not ${want ? 'save' : 'unsave'} the job: ${errorText(err)}`, 'danger');
@@ -110,7 +143,7 @@ export async function setTracking(jobId, status) {
   try {
     const res = await api.patchJob(jobId, { tracking_status: status });
     upsertJobs([res.job]);
-    reconcileListMembership(getState().jobs.byId[jobId]);
+    jobChanged(jobId);
   } catch (err) {
     upsertJobs([{ id: jobId, tracking_status: prev }]);
     toast(`Could not update status: ${errorText(err)}`, 'danger');
@@ -126,7 +159,7 @@ export async function recordOutcome(jobId, extra) {
   try {
     const res = await api.patchJob(jobId, { ...extra, tracking_status: status });
     upsertJobs([res.job]);
-    reconcileListMembership(getState().jobs.byId[jobId]);
+    jobChanged(jobId);
     const entry = getState().details[jobId];
     if (entry && entry.job) setEntry('details', jobId, { ...entry, job: { ...entry.job, ...res.job, match: entry.job.match } });
     return res.job;
@@ -142,7 +175,7 @@ async function detailAction(kind, jobId, call, okMsg) {
     const { job } = await call(jobId);
     setEntry('details', jobId, { status: 'ready', job, error: null });
     upsertJobs([summaryFromDetail(job)]);
-    reconcileListMembership(getState().jobs.byId[jobId]);
+    jobChanged(jobId);
     if (okMsg) toast(okMsg, 'success');
   } catch (err) {
     toast(errorText(err), 'danger');
@@ -160,7 +193,7 @@ export async function deleteJob(jobId) {
   try {
     await api.deleteJob(jobId);
     removeJobs([jobId]);
-    if (getState().route.jobId === jobId) navigate(`#/${getState().route.page}`);
+    refreshCountsSoon();
   } catch (err) {
     toast(errorText(err), 'danger');
   } finally {
@@ -169,12 +202,15 @@ export async function deleteJob(jobId) {
 }
 export async function clearJobs(scope) {
   const label = scope === 'all' ? 'all jobs' : 'unsaved jobs';
-  if (!(await confirmAction({ title: `Clear ${label}?`, body: scope === 'all' ? 'Every discovered job (including saved and tracked ones) will be deleted.' : 'Saved and tracked jobs are kept.', confirm: 'Clear', tone: 'danger' }))) return;
+  if (!(await confirmAction({ title: `Clear ${label}?`, body: scope === 'all' ? 'Every discovered job (including saved and tracked ones) will be deleted.' : 'This clears every tab, also jobs your filters hide. Saved and tracked jobs are kept.', confirm: 'Clear', tone: 'danger' }))) return;
   try {
     const { deleted } = await api.clearJobs(scope);
     toast(`Removed ${deleted} jobs.`, 'success');
     setState((s) => ({ ...s, jobs: { byId: {} }, details: {} }));
     loadList();
+    const { page, jobId } = getState().route;
+    if (page === 'tracker') loadTracker();
+    if (jobId) loadDetail(jobId);             // the open job may have been kept
   } catch (err) {
     toast(errorText(err), 'danger');
   }
@@ -188,7 +224,7 @@ export async function loadTracker() {
   const seq = ++trackerSeq;
   setSlice('tracker', (t) => ({ ...t, status: t.ids.length ? 'refreshing' : 'loading', error: null }));
   try {
-    const res = await api.listJobs({ view: 'saved', sort: 'recent', limit: 500 });
+    const res = await api.listJobs({ view: 'tracked', sort: 'recent', limit: 500 });
     if (seq !== trackerSeq) return;
     upsertJobs(res.jobs);
     setSlice('tracker', { status: 'ready', ids: res.jobs.map((j) => j.id) });
@@ -201,4 +237,5 @@ export async function loadTracker() {
 export function forgetJobRequests() {
   listSeq++; trackerSeq++;
   listCtrl?.abort();
+  Object.values(detailCtrl).forEach((c) => c.abort());
 }

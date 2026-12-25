@@ -3,22 +3,24 @@ import { api } from '../lib/api.js';
 import { getState, setState, setSlice, initialState } from '../state/store.js';
 import { withTransition, toast, errorText, confirmAction, navigate } from './core.js';
 import { writeOnb, decidePhase } from './onboarding.js';
-import { loadProfile, readPicked, writePicked, loadPeople } from './profile.js';
+import { loadProfile, forgetProfileRequest, readPicked, writePicked, loadPeople } from './profile.js';
 import { loadCurrentRun } from './search.js';
-import { loadList, loadTracker, forgetJobRequests } from './jobs.js';
+import { forgetCompanyRequests } from './companies.js';
+import { loadList, loadTracker, forgetJobRequests, restoreFilters } from './jobs.js';
 import { forgetDocRequests, loadDocuments } from './documents.js';
 import { loadInterventions, forgetApplyRequests, loadApplySession } from './apply.js';
 import { loadUsers } from './settings.js';
 
 export async function retryBoot() {
   setSlice('app', { phase: 'booting', error: null });
-  await startSession();
+  // The first start may have failed before it knew whether this server needs a login: start again from the top.
+  try { await api.me(); window.location.reload(); } catch (err) { setSlice('app', { phase: 'error', error: errorText(err) }); }
 }
 
 /** Forget everything that belongs to the previous person (jobs, runs, documents…). */
 function resetPersonState() {
   const fresh = initialState();
-  forgetDocRequests(); forgetApplyRequests(); forgetJobRequests();
+  forgetProfileRequest(); forgetDocRequests(); forgetApplyRequests(); forgetJobRequests(); forgetCompanyRequests();
   setState((s) => ({
     ...s,
     profile: fresh.profile, search: fresh.search, jobs: fresh.jobs, details: fresh.details, list: fresh.list,
@@ -35,6 +37,7 @@ function resetPersonState() {
 async function loadSessionData() {
   await Promise.all([loadProfile(), loadCurrentRun()]);
   decidePhase();
+  restoreFilters();
   loadList();   // always every job you have; a running search adds to it (see actions/search.js)
   loadDocuments();
   loadInterventions();            // the nav badge counts this profile's own, right after a switch

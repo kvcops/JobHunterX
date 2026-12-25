@@ -68,7 +68,7 @@ class Settings(BaseSettings):
     # --- Production mode (APP_ENV=prod): login page, users, per-user data and keys ---
     # Not set (or anything else) = the local single-user app, exactly as before: no login at all.
     app_env: str = ""
-    asset_cdn: str = "auto"         # "auto": front-end libraries may load from jsDelivr / esm.sh (no key), local copy as fallback; "off": local only
+    asset_cdn: str = "auto"         # "auto": three.js (3D office) may load from jsDelivr / esm.sh (no key), local copy as fallback; "off": local only
     desktop: bool = False               # set by the desktop app: one user on this computer, server only on 127.0.0.1
     admin_username: str = ""            # the admin account; created / updated from these on every start
     admin_password: str = ""
@@ -131,13 +131,12 @@ class Settings(BaseSettings):
     enable_linkedin_source: bool = False    # LinkedIn's public job feed, only as a pointer to employer boards (off: no LinkedIn jobs)
     fresher_floor_track: bool = True        # under ~3 yrs: show large IT-services fresher programmes as a separate safety-net track
     enable_hn_source: bool = False          # Hacker News: YC job posts + monthly 'Who is hiring?' (India / India-friendly remote only)
-    enable_yc_source: bool = True           # YC Work at a Startup public job pages (minimum experience shown per role)
+    enable_yc_source: bool = False          # YC Work at a Startup job pages (off: YC's terms forbid automated collection)
     enable_reddit_source: bool = True       # hiring threads in the Reddit communities of the candidate's field
     enable_founder_posts: bool = True       # founders' 'we're hiring' posts on X / LinkedIn, via your web search providers only
     enable_funding_signals: bool = True     # startup funding news (Inc42, Entrackr, YourStory, Google News RSS)
     enable_domain_age_check: bool = True    # registration date of the apply site (public RDAP registry) as a scam signal
-    linkedin_max_applicants: int = 150      # skip LinkedIn posts that already show this many applicants
-    max_llm_jd_extractions_per_search: int = 60   # every job of a full search gets a real requirements read
+    max_llm_jd_extractions_per_search: int = 90   # every job of a full search gets a real requirements read, replacements included
     watch_interval_hours: float = 4.0            # how often watchlist boards are checked while the app runs; 0 = off
     fetch_timeout_s: float = 12.0
     allow_private_network_fetch: bool = False   # SSRF guard; keep False

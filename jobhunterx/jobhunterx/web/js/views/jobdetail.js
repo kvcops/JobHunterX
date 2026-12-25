@@ -13,8 +13,7 @@ import {
   COMPANY_VERDICT_LABEL, COMPANY_VERDICT_TONE, COMPETITION_LABEL, EARLY_CAREER_LABEL,
 } from '../lib/format.js';
 import { genKey } from '../state/domain.js';
-import { NextActionPanel } from '../components/next_action.js';
-import { InterviewPrepButton } from './interview.js';
+import { NextActionPanel, greet } from '../components/next_action.js';
 
 function ReachSection({ reach }) {
   if (!reach) return null;
@@ -26,7 +25,7 @@ function ReachSection({ reach }) {
     <ul class="reach-signals">${reach.signals.map((s) => html`<li key=${s.key} class=${s.points > 0 ? 'up' : s.points < 0 ? 'down' : ''}>
       <span class="pts">${s.points > 0 ? `+${s.points}` : s.points}</span><span>${s.detail}</span></li>`)}</ul>
     ${reach.application_email ? html`<${Notice} tone="success">The posting asks for applications at <strong>${reach.application_email}</strong> (found in the job text).
-      A short, specific email with your proof of work beats a portal application.</${Notice}>` : null}
+      Send a short, specific email with your proof of work, next to the application.</${Notice}>` : null}
   </section>`;
 }
 
@@ -97,8 +96,14 @@ function ConnectSection({ job }) {
     <div class="row gap wrap"><h3 class="sec-title" style=${{ margin: 0 }}>Reach a real person</h3>
       <span class="connect-by"><span class="dot"></span>Connector</span>
       ${k ? html`<${Badge} tone=${k.method === 'llm' ? 'success' : 'neutral'}>${k.method === 'llm' ? 'Written for you' : 'Plain template'}</${Badge}>` : null}</div>
-    <p class="muted small">A referral or a short note to the right person gets read; a portal application often does not.
+    <p class="muted small">A referral or a short note to the right person is a second way in, next to your application.
       These are search links — you choose the person. Apply on the company's site first, then reach out.</p>
+    ${k && k.people && k.people.length ? html`<ul class="connect-people">${k.people.map((p) => html`<li key=${p.name}>
+        <div class="row gap wrap"><strong>${p.name}</strong>${p.role ? html`<span class="muted small">${p.role}</span>` : null}
+          <${Button} size="sm" onClick=${() => copyText(greet(k.message, p.name), 'Message copied')}>Copy message</${Button}>
+          ${safeUrl(p.search_url) ? html`<a class="btn btn-sm" href=${safeUrl(p.search_url)} target="_blank" rel="noopener noreferrer">Search for them</a>` : null}</div>
+        <p class="small muted">“${p.quote}” ${safeUrl(p.page_url) ? html`<a href=${safeUrl(p.page_url)} target="_blank" rel="noopener noreferrer">on the company's site</a>` : null}</p></li>`)}</ul>`
+      : k && k.people_status === 'none' ? html`<p class="small muted">No named person found on the company's own site. Use the people searches below, or send the note to the address in the posting when there is one.</p>` : null}
     ${k ? html`
       <div class="connect-routes">${k.routes.map((r) => { const u = safeUrl(r.url) || (r.url.startsWith('mailto:') ? r.url : null); return u ? html`
         <a key=${r.kind + r.url} class=${`connect-route kind-${r.kind}`} href=${r.kind === 'email' && mailto ? mailto : u} target="_blank" rel="noopener noreferrer" title=${r.note}>
@@ -152,28 +157,39 @@ export function CompanySection({ c }) {
   </section>`;
 }
 
+function RescoreButton({ jobId, children }) {
+  const busy = useStore((s) => !!s.pending.rescore[jobId]);
+  return html`<${Button} size="sm" icon="bolt" busy=${busy} onClick=${() => rescoreJob(jobId)}>${children}</${Button}>`;
+}
+
+function HardRequirements({ m }) {
+  return html`<section>
+    <h3 class="sec-title">Hard requirements</h3>
+    <ul class="constraints">
+      ${m.hard_constraints.map((c) => html`<li key=${c.key} class=${`constraint tone-${CONSTRAINT_TONE[c.status]}`}>
+        <${Badge} tone=${CONSTRAINT_TONE[c.status]}>${CONSTRAINT_LABEL[c.status]}</${Badge}>
+        <div><strong>${c.label}</strong>${!c.hard ? html` <span class="muted small">(advisory)</span>` : null}<div class="muted">${c.detail}</div></div>
+      </li>`)}
+    </ul>
+  </section>`;
+}
+
 function MatchTab({ job }) {
   const m = job.match;
-  if (!m) return html`<${Notice}>This job has not been scored yet.</${Notice}>`;
+  if (!m) return html`<${Notice}>This job has not been scored yet. <${RescoreButton} jobId=${job.id}>Score it now</${RescoreButton}></${Notice}>`;
+  const unfit = m.verdict === 'incompatible';        // what blocks it comes first; how to reach people there does not matter
   return html`<div class="stack">
     ${m.headline ? html`<p class="detail-headline">${m.headline}</p>` : null}
+    ${unfit ? html`<${HardRequirements} m=${m} />` : null}
     <${FresherCard} m=${m} />
-    <${ReachSection} reach=${m.reach} />
+    ${unfit ? null : html`<${ReachSection} reach=${m.reach} />`}
     <${ConnectSection} job=${job} />
     ${['applied', 'interviewing', 'offer', 'rejected'].includes(job.tracking_status) || job.outcome ? html`<${OutcomeSection} job=${job} />` : null}
     <${CompanySection} c=${job.company_profile} />
     ${m.method === 'fallback' ? html`<${Notice} tone="warning">Partial analysis — the AI could not read this posting fully, so skill coverage and requirements may be incomplete.</${Notice}>` : null}
+    ${unfit ? null : html`<${HardRequirements} m=${m} />`}
     <section>
-      <h3 class="sec-title">Hard requirements</h3>
-      <ul class="constraints">
-        ${m.hard_constraints.map((c) => html`<li key=${c.key} class=${`constraint tone-${CONSTRAINT_TONE[c.status]}`}>
-          <${Badge} tone=${CONSTRAINT_TONE[c.status]}>${CONSTRAINT_LABEL[c.status]}</${Badge}>
-          <div><strong>${c.label}</strong>${!c.hard ? html` <span class="muted small">(advisory)</span>` : null}<div class="muted">${c.detail}</div></div>
-        </li>`)}
-      </ul>
-    </section>
-    <section>
-      <h3 class="sec-title">How the score was built</h3>
+      <div class="row space wrap"><h3 class="sec-title">How the score was built</h3><${RescoreButton} jobId=${job.id}>Re-score</${RescoreButton}></div>
       <div class="components">
         ${m.components.map((c) => html`<div class="component" key=${c.key}>
           <div class="component-head"><span>${c.label}</span><span class="muted small">weight ${Math.round(c.weight * 100)}% · ${Math.round(c.score * 100)}/100</span></div>
@@ -205,9 +221,11 @@ function MatchTab({ job }) {
 
 function VerifyTab({ job }) {
   const v = job.validation;
+  const checking = useStore((s) => !!s.pending.verify[job.id]);
   return html`<div class="stack">
     <div class="row gap"><${Badge} tone=${VALIDATION_TONE[v.status]}>${VALIDATION_LABEL[v.status]}</${Badge}>
-      <span class="muted small">confidence ${Math.round((v.confidence || 0) * 100)}% · checked ${v.checked_at ? relTime(v.checked_at) : 'never'}</span></div>
+      <span class="muted small">confidence ${Math.round((v.confidence || 0) * 100)}% · checked ${v.checked_at ? relTime(v.checked_at) : 'never'}</span>
+      <${Button} size="sm" icon="refresh" busy=${checking} onClick=${() => verifyJob(job.id)}>Check again</${Button}></div>
     ${v.notes && v.notes.length ? html`<ul class="bullets">${v.notes.map((n) => html`<li>${n}</li>`)}</ul>` : null}
     <table class="checks"><thead><tr><th>Check</th><th>Status</th><th>Value / evidence</th></tr></thead><tbody>
       ${Object.entries(v.checks || {}).map(([k, c]) => html`<tr key=${k}>
@@ -299,7 +317,8 @@ export function JobDetail({ jobId, onClose }) {
   const entry = useStore((s) => s.details[jobId]);
   const tracking = useStore((s) => (s.meta.data && s.meta.data.tracking_statuses) || DEFAULT_TRACKING);
   const pending = useStore((s) => s.pending);
-  const [tab, setTab] = useState('match');
+  const wanted = useStore((s) => s.route.tab);            // a link can open a section: #/discover/job/<id>/kit
+  const [tab, setTab] = useState(TABS.some((t) => t.key === wanted) ? wanted : 'match');
   const job = entry && entry.job;
   if (!entry || (entry.status === 'loading' && !job)) {
     return html`<div class="detail"><div class="detail-top"><div class="row gap"><div class="sk-block sk-ring big"></div>
@@ -308,6 +327,9 @@ export function JobDetail({ jobId, onClose }) {
   }
   if (entry.status === 'error' && !job) return html`<div class="detail"><div class="detail-body"><${ErrorBox} message=${entry.error} onRetry=${() => loadDetail(jobId)} /></div></div>`;
   const apply = safeUrl(job.apply_url);
+  const done = ['applied', 'interviewing', 'offer', 'rejected'].includes(job.tracking_status);
+  const skip = !!job.next_action && job.next_action.kind === 'skip';       // not worth an application: nothing pushes you to apply
+  const hasResume = !!(job.documents && job.documents.resume);
   return html`<div class="detail">
     <header class="detail-top">
       <div class="detail-tools">
@@ -333,16 +355,18 @@ export function JobDetail({ jobId, onClose }) {
         </div>
       </div>
       <${NextActionPanel} job=${job}
-        onApply=${() => (job.needs_account ? window.open(apply || job.apply_url, '_blank', 'noopener') : autoApply(jobId))}
         onChanged=${() => loadDetail(jobId, { silent: true })} />
       <div class="action-bar">
-        ${apply ? html`<a class="btn btn-primary btn-sm" href=${apply} target="_blank" rel="noopener noreferrer"><${Icon} name="external" size=${15} /><span>Open posting</span></a>` : null}
+        ${!done && !skip && tab !== 'kit' ? html`<${Button} size="sm" variant=${hasResume ? 'secondary' : 'primary'} icon=${hasResume ? 'check' : 'doc'}
+          onClick=${() => setTab('kit')}>${hasResume ? 'Resume ready' : '1. Tailor my resume'}</${Button}>` : null}
+        ${apply ? html`<a class=${`btn btn-sm ${!done && !skip && hasResume ? 'btn-primary' : 'btn-secondary'}`} href=${apply} target="_blank" rel="noopener noreferrer"><${Icon} name="external" size=${15} />
+          <span>${done || skip ? 'Open posting' : hasResume ? 'Apply on their site' : '2. Apply on their site'}</span></a>` : null}
+        ${!done && !skip ? html`<${Button} size="sm" icon="check" busy=${!!pending.track[jobId]} onClick=${() => setTracking(jobId, 'applied')}>I applied</${Button}>` : null}
         <${Select} size="sm" label="Tracking status" tone=${`s-${job.tracking_status}`} value=${job.tracking_status} disabled=${!!pending.track[jobId]}
           onChange=${(v) => setTracking(jobId, v)} options=${tracking.map((t) => [t, TRACKING_LABEL[t] || humanize(t)])} />
-        <${Button} size="sm" icon="refresh" busy=${!!pending.verify[jobId]} onClick=${() => verifyJob(jobId)}>Re-verify</${Button}>
-        <${Button} size="sm" icon="bolt" busy=${!!pending.rescore[jobId]} onClick=${() => rescoreJob(jobId)}>Re-score</${Button}>
-        <${InterviewPrepButton} jobId=${jobId} />
-        ${job.needs_account
+        ${['applied', 'interviewing'].includes(job.tracking_status) ? html`<a class="btn btn-sm" href=${`#/interview/${encodeURIComponent(jobId)}`}>
+          <${Icon} name="star" size=${15} /><span>Prepare for the interview</span></a>` : null}
+        ${done || skip ? null : job.needs_account
           ? html`<span class="chip chip-warn" title="This site makes you sign in or create an account before applying — the agent can't do that">Sign-in needed</span>`
           : html`<${Button} size="sm" icon="globe" busy=${!!pending.apply[jobId]} onClick=${() => autoApply(jobId)}>Auto-apply</${Button}>`}
       </div>

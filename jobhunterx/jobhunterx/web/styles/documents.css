@@ -6,22 +6,22 @@
 .paper h2, .paper h3, .paper a, .paper-sub, .paper-head { transition: color .25s, border-color .25s, letter-spacing .25s, text-align .25s; }
 .paper h2 { color: var(--p-name); }
 .paper h3 { color: var(--p-accent); border-bottom-color: var(--p-rule); }
-.paper[data-style="classic"] h3 { text-transform: none; letter-spacing: .02em; font-size: .8rem; color: #111827; border-bottom: 1px solid #111827; }
+.paper[data-style="classic"] h3 { text-transform: none; color: #111827; border-bottom: 1px solid #111827; }
+.paper[data-style="classic"][data-kind="cv"] h3 { color: #1e3a8a; border-bottom: 1.5px solid #1e3a8a; }
 .paper[data-style="professional"] { --p-name: #1e3a5f; --p-accent: #1e3a5f; --p-rule: #1e3a5f; }
 .paper[data-style="professional"] .paper-head { text-align: center; border-bottom: 2px solid #1e3a5f; padding-bottom: 8px; }
-.paper[data-style="professional"] h3 { letter-spacing: .12em; border-bottom: 1px solid #1e3a5f; }
+.paper[data-style="professional"] h3 { border-bottom: 1px solid #1e3a5f; }
 .paper[data-style="professional"] a, .paper[data-style="professional"] .paper-links a { color: #1e3a5f; }
 .paper[data-style="harvard"] { font-family: "Times New Roman", Times, serif; --p-name: #000; --p-accent: #000; --p-rule: #000; color: #111; }
 .paper[data-style="harvard"] .paper-head { text-align: center; }
-.paper[data-style="harvard"] h2 { letter-spacing: 0; font-weight: 700; }
-.paper[data-style="harvard"] h3 { letter-spacing: .1em; border-bottom: 1px solid #000; font-weight: 700; }
+.paper[data-style="harvard"] h3 { border-bottom: 1px solid #000; }
 .paper[data-style="harvard"] a, .paper[data-style="harvard"] .paper-links a { color: #000; }
 .paper[data-style="modern"] { --p-name: #0f172a; --p-accent: #0369a1; --p-rule: #0369a1; }
 .paper[data-style="modern"] .paper-head { border-bottom: 2px solid #0369a1; padding-bottom: 8px; }
-.paper[data-style="modern"] h3 { letter-spacing: .12em; border-bottom: 1.5px solid #0369a1; }
+.paper[data-style="modern"] h3 { border-bottom: 1.5px solid #0369a1; }
 .paper[data-style="modern"] a, .paper[data-style="modern"] .paper-links a { color: #0369a1; }
 .paper[data-style="slate"] { --p-name: #0f172a; --p-accent: #475569; --p-rule: #cbd5e1; }
-.paper[data-style="slate"] h3 { letter-spacing: .14em; border-bottom: 1px solid #cbd5e1; }
+.paper[data-style="slate"] h3 { border-bottom: 1px solid #cbd5e1; }
 .paper[data-style="slate"] a, .paper[data-style="slate"] .paper-links a { color: #334155; }
 
 .style-picker { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 4px; }

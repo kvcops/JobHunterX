@@ -148,7 +148,9 @@ def _check_sync(path: str, repair: bool) -> dict[str, Any]:
                     cols = {r[1] for r in con.execute(f"PRAGMA table_info({t})")}
                     if "person_id" in cols:
                         ownerless += con.execute(f"SELECT COUNT(*) FROM {t} WHERE person_id IS NULL OR person_id NOT IN (SELECT id FROM people)").fetchone()[0]
-            if ownerless and repair:
+            from jobhunterx.config.settings import server_settings
+            # with login on, "the most recent profile" can be another user's: never hand them someone else's rows
+            if ownerless and repair and not server_settings().prod:
                 row = con.execute("SELECT id FROM people ORDER BY COALESCE(last_used_at, created_at) DESC LIMIT 1").fetchone()
                 if row:
                     for t in ("profiles", "jobs", "documents", "search_runs"):

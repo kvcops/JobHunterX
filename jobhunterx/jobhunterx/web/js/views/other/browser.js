@@ -6,6 +6,7 @@ import { Button, Icon, Monogram, Orb, Spinner, Notice, reduced } from '../../com
 import { api } from '../../lib/api.js';
 import { safeUrl } from '../../lib/format.js';
 import { ReconnectingSocket } from '../../lib/ws.js';
+import { framePainter } from '../../lib/frames.js';
 
 // ---------------------------------------------------------------------------- browser agent (auto-apply)
 const PHASES = [
@@ -98,14 +99,7 @@ function useLiveFrames(canvas) {
   const [frame, setFrame] = useState(false);
   const sock = useRef();
   useEffect(() => {
-    const ctx = canvas.current.getContext('2d');
-    const img = new Image();
-    let pending = null; let drawing = false;
-    img.onload = () => {
-      if (canvas.current.width !== img.width || canvas.current.height !== img.height) { canvas.current.width = img.width; canvas.current.height = img.height; }
-      ctx.drawImage(img, 0, 0); setFrame(true); drawing = false;
-      if (pending) { const p = pending; pending = null; drawing = true; img.src = p; }
-    };
+    const painter = framePainter(canvas, () => setFrame(true));
     const sendSize = () => {
       const r = canvas.current && canvas.current.parentElement.getBoundingClientRect();
       if (r && r.width > 0) sock.current && sock.current.send({ type: 'viewport', w: Math.round(r.width), h: Math.round(r.height) });
@@ -117,14 +111,11 @@ function useLiveFrames(canvas) {
       onOpen: sendSize,
       onMessage: (m) => {
         if (m.type === 'idle') { setFrame(false); return; }
-        if (m.type !== 'frame' || typeof m.data !== 'string') return;
-        const src = `data:image/jpeg;base64,${m.data}`;
-        if (drawing) { pending = src; return; }          // drop stale frames instead of queueing them
-        drawing = true; img.src = src;
+        if (m.type === 'frame' && typeof m.data === 'string') painter.show(m.data);
       },
     });
     sock.current.connect();
-    return () => { ro.disconnect(); clearTimeout(t); sock.current.close(); };
+    return () => { ro.disconnect(); clearTimeout(t); sock.current.close(); painter.stop(); };
   }, []);
   return [frame, (msg) => sock.current && sock.current.send(msg)];
 }

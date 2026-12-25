@@ -2,9 +2,9 @@
 ATS index — today's open postings on employers' own job boards, for India.
 
 The open-source job-board-aggregator (github.com/Feashliaa/job-board-aggregator, data CC BY-NC 4.0) polls the public
-Greenhouse, Lever, Ashby, Workday, BambooHR, iCIMS and Paylocity boards of ~28,000 companies every day and publishes
+Greenhouse, Lever, Ashby, Workday, Workable, BambooHR, iCIMS and Paylocity boards of ~28,000 companies every day and publishes
 every open posting (~1.4 million) as gzipped JSON chunks. Each row is one posting on the employer's own board: its link,
-company, place, title, level and the day it was first seen.
+company, place, title, level and the day it was first seen (or its older publish / update date, when the board gives one).
 
 JobHunterX downloads that once a day in the background, keeps only the postings in India (a few MB), and:
 
@@ -89,6 +89,24 @@ def _common() -> set[str]:
     if _common_cache[0] != id(rows):
         _common_cache = (id(rows), common_words((r.title for r in rows), share=0.05))
     return _common_cache[1]
+
+
+_import_cache: tuple[int, dict[str, str]] = (0, {})
+
+
+def _import_days() -> dict[str, str]:
+    """ATS -> the first day the index has postings of it. When the aggregator adds an ATS, every opening there is
+    "first seen" that day, whatever its real age, so that date never counts as fresh."""
+    global _import_cache
+    rows = _rows or []
+    if _import_cache[0] != id(rows):
+        days: dict[str, str] = {}
+        for r in rows:
+            day = r.first_seen[:10]
+            if day and day < days.get(r.ats, "9999"):
+                days[r.ats] = day
+        _import_cache = (id(rows), days)
+    return _import_cache[1]
 
 
 def status() -> dict:
@@ -190,9 +208,11 @@ def _india_rows(body: bytes) -> list[Row]:
         loc = r.get("location") or ""
         if not r.get("url") or not INDIA.search(loc) or r.get("is_recruiter"):
             continue
+        seen, updated = r.get("first_seen") or r.get("scraped_at") or "", r.get("updated_at") or ""
         out.append(_row({"url": r["url"], "company": (r.get("company") or "").strip(), "title": (r.get("title") or "").strip(),
                          "location": loc.strip(), "level": (r.get("skill_level") or "").lower(),
-                         "first_seen": r.get("first_seen") or r.get("scraped_at") or "", "ats": (r.get("ats") or "").lower()}))
+                         # it existed when its board last dated it, so it is at least that old (Workable: the publish date)
+                         "first_seen": updated if updated and updated[:10] < seen[:10] else seen, "ats": (r.get("ats") or "").lower()}))
     return out
 
 
@@ -237,6 +257,8 @@ def ensure_background() -> Optional[asyncio.Task]:
 def _age_days(r: Row) -> float:
     try:
         d = datetime.fromisoformat(r.first_seen.replace("Z", "+00:00"))
+        if d.tzinfo is None:                # a board that gives only the day
+            d = d.replace(tzinfo=timezone.utc)
         return (datetime.now(timezone.utc) - d).total_seconds() / 86400
     except ValueError:
         return 99.0
@@ -259,6 +281,7 @@ def search(labels: list[str], places: list[str], *, level: Optional[str] = None,
     me = LEVELS.get((level or "").lower())
     common = _common()
     want_pairs = [(w, w - common) for w in want]
+    imported = _import_days()
     out = []
     for r in rows:
         local = local_place(r.location)
@@ -282,12 +305,19 @@ def search(labels: list[str], places: list[str], *, level: Optional[str] = None,
         if skip and skip(r.url):
             continue
         w = weight(r.company) if weight else 1.0
-        if w <= 0:
-            continue
         lv = LEVELS.get(r.level)
+        if w <= 0:
+            # an employer whose earlier jobs were all too senior still counts when it opens one at an early-career level
+            if me is None or me > 1 or lv != me:
+                continue
+            w = 0.3
         # the candidate's own level first, one step away next, far above or below sinks
         fit = 1.0 if me is None or lv is None else {0: 1.0, 1: 0.8}.get(abs(lv - me), 0.35)
-        score = w * rel * fit * (1.25 if age <= 3 else 1.1 if age <= 7 else 1.0 if age <= 14 else 0.8)
+        if me is not None and me <= 1 and lv == 2:
+            fit = 0.6                   # "mid" is the aggregator's default label: entry and intern openings go first
+        fresh = (0.9 if r.first_seen[:10] == imported.get(r.ats)          # no real date: neither fresh nor old
+                 else 1.25 if age <= 3 else 1.1 if age <= 7 else 1.0 if age <= 14 else 0.8)
+        score = w * rel * fit * fresh
         out.append((r, score))
     out.sort(key=lambda x: -x[1])
     # one employer's ten copies of "Storage AI Engineer" must not take ten of the slots
@@ -301,6 +331,15 @@ def search(labels: list[str], places: list[str], *, level: Optional[str] = None,
 
 
 PER_COMPANY = 2
+
+
+def early_openings(places: list[str], *, include_remote: bool = False, max_age_days: int = 30) -> list[Row]:
+    """Every entry / intern opening in these places, newest first. No title filter: the AI judges the field, because
+    word overlap loses most real ones ("Associate Software Engineer" is only common words)."""
+    local = _local(places)
+    out = [r for r in _load() if LEVELS.get(r.level, 9) <= 1 and (local(r.location) or (include_remote and "remote" in r.location.lower()))
+           and _age_days(r) <= max_age_days]
+    return sorted(out, key=lambda r: r.first_seen, reverse=True)
 
 
 def _local(places: list[str]):
@@ -371,6 +410,16 @@ def employer_entry_stats() -> dict[str, tuple[int, int]]:
             c[0] += 1
     _entry_cache = (id(rows), {k: (v[0], v[1]) for k, v in out.items()})
     return _entry_cache[1]
+
+
+def heavy_recruiter(company: str) -> int:
+    """This employer's openings in the last 90 days when it is among the top 5% of the index by volume, else 0. Measured
+    against today's other employers, so there is no list of big names. Needs enough employers to compare."""
+    stats = employer_entry_stats()
+    mine = stats.get(_company_key(company), (0, 0))[1]
+    if len(stats) < 100 or not mine:
+        return 0
+    return mine if sum(1 for _, total in stats.values() if total >= mine) <= len(stats) * 0.05 else 0
 
 
 def fresher_reachability(company: str) -> Optional[tuple[int, int]]:

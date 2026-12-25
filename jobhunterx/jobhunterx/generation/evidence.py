@@ -58,7 +58,7 @@ def snapshot_facts(snapshot) -> str:
     for attr in ("professional_years", "total_years", "internship_years"):
         v = float(getattr(snapshot, attr, 0) or 0)
         if v:
-            parts += [f"{v:g}", f"{round(v, 1):g}", f"{round(v):g}", f"{int(v):g}"]
+            parts += [f"{v:g}", f"{int(v * 10) / 10:g}", f"{int(v):g}"]     # never rounded up: 1.6 years is not "2 years"
     for s in getattr(snapshot, "skills", []) or []:
         parts += [s.name, *getattr(s, "aliases", [])]
     # Target titles and career tracks are deliberately NOT allowed: they are jobs to search for, not jobs held.

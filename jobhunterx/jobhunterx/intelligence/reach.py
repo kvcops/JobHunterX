@@ -146,14 +146,14 @@ def assess_reach(job: JobPosting, snapshot: Optional[CandidateSnapshot] = None,
     # 5. Notice period: Indian startups often want immediate joiners.
     notice = snapshot.notice_period_days if snapshot else None
     im = _IMMEDIATE.search(job.description or "")
-    early = _early(snapshot)
+    early_candidate = _early(snapshot)
     risky = bool(scam and scam.level in ("high", "critical"))
     if im and notice:
         limit = int(im.group(1)) if im.group(1) else 0
         if limit < notice:
             want = "immediate joiners" if not im.group(1) else f"joining within {limit} days"
             add("notice", -15, f"Asks for {want}; your notice is {notice} days — likely filtered on this.")
-    elif im and not notice and early and not risky:
+    elif im and not notice and early_candidate and not risky:
         # About 27% of Indian postings want people within 15 days, but only ~14% of candidates can join that fast
         # (foundit Hiring Urgency Index, 2026). A fresher with no notice period is in the scarce group.
         add("notice", 12, "Wants someone who can join soon — you can join immediately, and most applicants can't. "
@@ -181,7 +181,7 @@ def assess_reach(job: JobPosting, snapshot: Optional[CandidateSnapshot] = None,
                                         "rare": "Rarely hires engineers under 3 years."}[company.hires_early_career])
         if company.verdict == "caution" and company.red_flags:
             add("company_flags", -4, "Watch out: " + "; ".join(company.red_flags[:2]))
-    if early and not mass and not (company and company.hires_early_career):
+    if early_candidate and not mass and not (company and company.hires_early_career):
         # Not researched by hand: read the employer's own recent postings instead (the daily India copy of employer boards).
         from jobhunterx.discovery import ats_index
         stats = ats_index.fresher_reachability(job.company or "")
@@ -194,6 +194,12 @@ def assess_reach(job: JobPosting, snapshot: Optional[CandidateSnapshot] = None,
                 add("early_career", 3, f"{job.company} posted {entry} entry-level opening(s) in India in the last 90 days.")
             elif total >= 10:
                 add("early_career", -6, f"None of {job.company}'s {total} recent Indian postings were entry-level.")
+    if early_candidate and not mass and not floor and job.company:
+        from jobhunterx.discovery import ats_index
+        openings = ats_index.heavy_recruiter(job.company)
+        if openings:
+            add("volume", -12, f"{job.company} has more open jobs in India than almost any other employer ({openings} in 90 days) — "
+                               "look for a referral before applying cold.")
     if not mass and job.company:
         from jobhunterx.discovery import funding
         raised = funding.lookup(job.company)

@@ -1,10 +1,10 @@
 // The live WebSocket: server events update the store; a reconnect catches up.
 import { ReconnectingSocket } from '../lib/ws.js';
 import { getState, setState, setSlice } from '../state/store.js';
-import { toast, activity, upsertJobs, reconcileListMembership, removeJobs, refreshMeta } from './core.js';
+import { toast, activity, upsertJobs, removeJobs, refreshMeta } from './core.js';
 import { loadProfile, onUploadEvent, loadPeople } from './profile.js';
-import { mergeFeed, loadCurrentRun } from './search.js';
-import { setList, refreshCountsSoon, loadList, loadTracker } from './jobs.js';
+import { mergeFeed, loadCurrentRun, showRun } from './search.js';
+import { setList, jobChanged, refreshCountsSoon, loadList, loadTracker, loadDetail } from './jobs.js';
 import { loadDocuments } from './documents.js';
 import { loadInterventions, loadApplySession, onApplySession, handleBrowserEvent } from './apply.js';
 import { WATCH_FEED_KEEP, onWatchRun, isWatchEvent, onWatchDone, onMonitorUpdated } from './companies.js';
@@ -23,11 +23,13 @@ function onMessage(msg) {
       const run = msg.data && msg.data.run;
       if (!run) return;
       if (run.mode === 'watch') { onWatchRun(run); return; }
-      if (s.search.activeRunId && run.id !== s.search.activeRunId) return;   // stale run
-      if (!s.search.activeRunId && s.search.starting) return;                 // response will carry it
       const wasActive = s.search.run && ['queued', 'running'].includes(s.search.run.status);
-      setSlice('search', { activeRunId: run.id, run });
-      mergeFeed(run.id, run.activity);
+      if (run.id !== s.search.activeRunId) {
+        if (s.search.starting) return;                                        // response will carry it
+        // an older run, or not newer than the one shown; a newer one was started in another tab: follow it
+        if (s.search.run && (wasActive || !(run.started_at > s.search.run.started_at))) return;
+      }
+      showRun(run);
       if (wasActive && ['completed', 'failed', 'cancelled'].includes(run.status)) {
         activity(`Search ${run.status}: ${run.counts.recommended} recommended, ${run.counts.rejected} not a fit`, run.status === 'failed' ? 'error' : 'info', 'search');
         // A search that only met jobs already in your list adds none of its own: "latest search only" would then
@@ -46,15 +48,13 @@ function onMessage(msg) {
       const job = msg.data && msg.data.job;
       if (job && isWatchEvent(msg)) {                                        // new watchlist role: show it live
         upsertJobs([job]);
-        reconcileListMembership(getState().jobs.byId[job.id]);
-        refreshCountsSoon();
+        jobChanged(job.id);
         return;
       }
       if (!job || msg.run_id !== s.search.activeRunId) return;               // stale run
       upsertJobs([job]);
       setSlice('search', (sr) => ({ ...sr, streamedIds: sr.streamedIds.includes(job.id) ? sr.streamedIds : [...sr.streamedIds, job.id] }));
-      refreshCountsSoon();
-      reconcileListMembership(getState().jobs.byId[job.id]);
+      jobChanged(job.id);
       return;
     }
     case 'search.progress': {
@@ -81,12 +81,12 @@ function onMessage(msg) {
       const job = msg.data && msg.data.job;
       if (!job) return;
       upsertJobs([job]);
-      reconcileListMembership(getState().jobs.byId[job.id]);
+      jobChanged(job.id);
       return;
     }
     case 'job.deleted': {
       const ids = (msg.data && msg.data.ids) || [];
-      if (ids.length) removeJobs(ids); else loadList();
+      if (ids.length) { removeJobs(ids); refreshCountsSoon(); } else loadList();
       return;
     }
     case 'jobs.refreshed':                 // existing jobs re-scored in the background (better matcher / new resume)
@@ -156,8 +156,9 @@ async function resyncAfterReconnect() {
   loadCurrentRun();
   loadList();
   loadInterventions();
-  const page = getState().route.page;
-  if (page === 'browser') loadApplySession();
+  loadApplySession();
+  const { page, jobId } = getState().route;
+  if (jobId) loadDetail(jobId, { silent: true });
   if (page === 'documents') loadDocuments();
   if (page === 'tracker') loadTracker();
 }

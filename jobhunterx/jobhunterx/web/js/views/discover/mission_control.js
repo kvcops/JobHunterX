@@ -1,10 +1,10 @@
 // Discover: mission control — the live pipeline or the last run's summary when no job is selected.
 import { html, useState } from '../../lib/preact.js';
 import { useStore } from '../../state/store.js';
-import { navigate } from '../../actions.js';
+import { navigate, setList } from '../../actions.js';
+import { RECOMMENDED_VERDICTS } from '../../state/domain.js';
 import { Button, ErrorBox, Icon, Orb, CountUp, Drawer } from '../../components/ui.js';
-import { AgentWorld } from '../agentworld.js';
-import { ACTIVE, runProgress, Elapsed, AgentRail, LiveFeed } from './run_status.js';
+import { ACTIVE, AgentWorld, runProgress, Elapsed, AgentRail, LiveFeed } from './run_status.js';
 
 const OFFICE_KEY = 'jhx.office';
 const readOffice = () => { try { return localStorage.getItem(OFFICE_KEY) === '1'; } catch { return false; } };
@@ -13,8 +13,9 @@ const IDLE_RUN = { id: 'idle', status: 'idle', counts: {}, total: 0, activity: [
 
 export function MissionControl() {
   const run = useStore((s) => s.search.run);
-  const counts = useStore((s) => s.list.counts) || {};
-  const firstId = useStore((s) => s.list.ids[0]);
+  const counts = useStore((s) => s.list.totals) || {};
+  // the list may be showing another tab or order: only a job that fits may be offered as the best match
+  const firstId = useStore((s) => s.list.ids.find((id) => RECOMMENDED_VERDICTS.has(((s.jobs.byId[id] || {}).match || {}).verdict)));
   const [plan, setPlan] = useState(false);
   const [office, setOffice] = useState(readOffice);
   const toggleOffice = (on) => { setOffice(on); try { localStorage.setItem(OFFICE_KEY, on ? '1' : '0'); } catch { /* storage unavailable */ } };
@@ -52,7 +53,7 @@ export function MissionControl() {
           <span class="eyebrow">${active ? html`Live · <${Elapsed} run=${run} />` : html`Finished in <${Elapsed} run=${run} />`}</span>
           <h2>${active ? html`Discovery in <span class="serif">progress</span>` : run.status === 'completed' ? html`Search <span class="serif">complete</span>` : `Search ${run.status}`}</h2>
           <p class="muted small" aria-live="polite">${active ? (cur ? `Step ${idx + 1} of ${run.stages.length} · ${run.progress && run.progress.label ? run.progress.label : cur.label}` : 'Starting…')
-            : `${c.recommended} roles fit you out of ${c.scored} analysed · ${c.duplicates} duplicates merged`}</p>
+            : c.scored ? `${c.recommended} worth applying to, out of ${c.scored} analysed` : 'This search analysed no new jobs.'}</p>
         </div>
         <div class="mc-pct"><span class="n"><${CountUp} value=${pct} /></span><span class="u">%</span></div>
       </div>
@@ -64,9 +65,9 @@ export function MissionControl() {
       <div class="mc-stats">
         <div class="hl"><span class="n"><${CountUp} value=${c.recommended} /></span><span class="l">recommended</span></div>
         <div><span class="n"><${CountUp} value=${c.scored} /></span><span class="l">analysed</span></div>
-        <div><span class="n"><${CountUp} value=${c.duplicates} /></span><span class="l">duplicates merged</span></div>
         <div><span class="n"><${CountUp} value=${c.rejected} /></span><span class="l">not a fit</span></div>
-        ${!active && firstId ? html`<${Button} size="sm" variant="primary" onClick=${() => navigate(`#/discover/job/${encodeURIComponent(firstId)}`)}>Open best match <${Icon} name="arrow" size=${15} /></${Button}>` : null}
+        ${!active && firstId ? html`<${Button} size="sm" variant="primary" onClick=${() => navigate(`#/discover/job/${encodeURIComponent(firstId)}`)}>Open best match <${Icon} name="arrow" size=${15} /></${Button}>`
+          : !active && c.rejected ? html`<${Button} size="sm" onClick=${() => setList({ view: 'rejected' })}>See why ${c.rejected} did not fit</${Button}>` : null}
       </div>
       ${run.error ? html`<${ErrorBox} message=${run.error} />` : null}
     </div>
@@ -80,7 +81,8 @@ export function MissionControl() {
         <div><div class="sec-title">Titles</div><div class="chip-row">${run.plan.titles.map((t) => html`<span class="chip">${t}</span>`)}</div></div>
         <div><div class="sec-title">Locations</div><div class="chip-row">${run.plan.locations.map((t) => html`<span class="chip">${t}</span>`)}</div></div>
         ${run.plan.watchlist ? html`<div><div class="sec-title">Watchlist</div><p class="small">${run.plan.watchlist} researched companies' own job boards are checked directly.</p></div>` : null}
-        <div><div class="sec-title">Web searches · ${run.plan.queries.length}</div><ul class="queries">${run.plan.queries.map((q) => html`<li><code>${q}</code></li>`)}</ul></div>
+        ${run.mode === 'watch' ? html`<p class="small">Watchlist check: job boards are read directly, no web searches.</p>`
+          : html`<div><div class="sec-title">Web searches · ${run.plan.queries.length}</div><ul class="queries">${run.plan.queries.map((q) => html`<li><code>${q}</code></li>`)}</ul></div>`}
       </div></${Drawer}>` : null}</div>` : null}
   </div>`;
 }

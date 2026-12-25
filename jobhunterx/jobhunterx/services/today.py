@@ -1,11 +1,13 @@
 """
 Today — the daily queue: at most ~10 things worth doing now, best first.
 
-The research's daily routine (docs/research/freshers-getting-shortlisted.md) is 20 minutes: apply to the best 3-4
-postings under 72 hours old on the employer's own site, send the follow-ups that are due (never more than two), get
-ready for interviews, and ask for referrals on the top jobs. The queue mixes exactly those, ranked by the next action's
-urgency (intelligence/next_action.py), freshest postings first among equals, plus the numbers that show whether it is
-working (applications this week, replies, interviews per 10 applications — services/outcomes.py).
+A day's plan is a few good applications and one message to a person, not a volume goal: follow-ups that are due (never
+more than two), interviews to get ready for, the best fresh postings, and the people to ask. Ranked by the next action's
+urgency (intelligence/next_action.py), freshest postings first among equals, plus what came back so far next to the
+honest base rate (services/outcomes.py).
+
+"Who do you know here?" lists companies with a job that fits (or an entry-level one) where no contact is saved yet. A
+contact who works at a company with a new fitting job appears in the queue by themselves (services/referrals.py).
 
 Deterministic: no AI call. Everything is the open profile's own data.
 """
@@ -17,12 +19,21 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from jobhunterx import storage
-from jobhunterx.intelligence import next_action
+from jobhunterx.config import app_state
+from jobhunterx.intelligence import connect, next_action
+from jobhunterx.intelligence.matching import early_career
+from jobhunterx.intelligence.policy import get_policy
 from jobhunterx.services import outcomes, referrals
+from jobhunterx.services import profile as profile_svc
 from jobhunterx.services.jobs import _NO_LINKEDIN
 
 MAX_ITEMS = 10
-_PER_KIND = {"apply_now": 5, "follow_up": 4, "prep_interview": 3, "referral_first": 3, "referral_ask": 3, "build_proof": 1}
+MAX_COMPANIES = 5
+PLAN = {"applications": 3, "messages": 1}
+_PER_KIND = {"apply_now": PLAN["applications"], "follow_up": 4, "prep_interview": 3, "referral_first": 1, "referral_ask": 3,
+             "build_proof": 1}
+_OPEN = ("new", "saved", "preparing")          # tracking statuses before an application
+_ANSWERS = "today.answers"          # {person: {"nobody": [company key], "work_types": true}} — questions not to ask again
 _ORDER = {"prep_interview": 0, "follow_up": 1, "apply_now": 2, "referral_ask": 3, "referral_first": 4, "build_proof": 5}
 
 
@@ -34,6 +45,54 @@ def _parse(iso) -> Optional[datetime]:
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+
+
+def answers() -> dict:
+    return (app_state.get(_ANSWERS) or {}).get(storage.active_person() or "", {})
+
+
+async def remember(question: str, value) -> None:
+    every = app_state.get(_ANSWERS) or {}
+    every.setdefault(storage.active_person() or "", {})[question] = value
+    await app_state.set(_ANSWERS, every)
+
+
+async def nobody_at(job) -> None:
+    known = answers().get("nobody", [])
+    await remember("nobody", sorted({*known, *referrals.company_keys(job)}))
+
+
+def max_age_days(m) -> int:
+    """Discover's age limit for this match (services/jobs.py): only early-career matches carry a candidate label."""
+    pol = get_policy()
+    return pol.early_stale_after_days if m and m.experience.candidate_label else pol.stale_after_days
+
+
+async def _ask_work_types(profile) -> bool:
+    """Once, for early-career people who never changed the full-time default: it decides which openings are found."""
+    if profile is None or answers().get("work_types") or profile.preferences.employment_types != ["full_time"]:
+        return False
+    snap = await storage.get_snapshot(profile.content_hash())
+    return bool(snap and early_career(snap))
+
+
+def _unknown_companies(fits: list[tuple], contacts: dict[str, list[dict]], profile) -> list[dict]:
+    """The best-fitting companies where no contact is saved and the person has not said "nobody" yet."""
+    nobody = set(answers().get("nobody", []))
+    out: list[dict] = []
+    seen: dict[str, dict] = {}
+    for p, m, row in fits:
+        keys = referrals.company_keys(p)
+        if not keys or keys & nobody or contacts.get(p.id):
+            continue
+        key = referrals.company_key(p.company)
+        if key in seen:
+            seen[key]["openings"] += 1
+        else:
+            seen[key] = {"company": p.company, "openings": 1, "job": _job_brief(p, m, row),
+                         "alumni_url": connect.alumni_url(p.company, profile)}
+            out.append(seen[key])
+    return out[:MAX_COMPANIES]
 
 
 def _job_brief(p, m, row: dict) -> dict:
@@ -56,17 +115,20 @@ def counters(records: list[dict], now: datetime) -> dict:
     return {"applied_this_week": len(this_week), "replies_this_week": replies_week,
             "applied_total": s["overall"]["applied"], "replies_total": s["overall"]["replies"],
             "interviews_total": s["overall"]["interviews"], "interviews_per_10": s["overall"]["interviews_per_10"],
-            "response_rate": s["overall"]["response_rate"], "targets": s["targets"],
-            "weekly_target": {"min": 15, "max": 25, "note": "Tailored applications a week (research report)."}}
+            "response_rate": s["overall"]["response_rate"], "base_rate": s["base_rate"]}
 
 
 async def build(now: Optional[datetime] = None, limit: int = MAX_ITEMS) -> dict:
     now = now or datetime.now(timezone.utc)
     applied = "tracking_status IN ('applied','interviewing','offer') OR outcome_json IS NOT NULL"
-    open_ = (f"verdict IN ('strong','good','stretch') AND COALESCE(validation_status,'') NOT IN ('closed','invalid') "
+    entry = "(verdict = 'weak' AND json_extract(match_json, '$.experience.band') = 'reachable')"     # only for the people question
+    open_ = (f"(verdict IN ('strong','good','stretch') OR {entry}) AND COALESCE(validation_status,'') NOT IN ('closed','invalid') "
              f"AND COALESCE(tracking_status,'new') NOT IN ('archived','rejected') AND {_NO_LINKEDIN}")
-    rows = await storage.list_rows(f"({applied}) OR ({open_})", order="updated_at DESC", limit=600)
+    # entry-level extras last, so they never push an application or a fitting job out of the limit
+    rows = await storage.list_rows(f"({applied}) OR ({open_})", limit=600,
+                                   order=f"COALESCE({entry} AND NOT ({applied}), 0), updated_at DESC")
     cands: list[dict] = []
+    fits: list[tuple] = []
     for row in rows:
         p, m = storage.row_to_objects(row)
         if p is None:
@@ -75,17 +137,53 @@ async def build(now: Optional[datetime] = None, limit: int = MAX_ITEMS) -> dict:
             rec = json.loads(row.get("outcome_json") or "null")
         except ValueError:
             rec = None
+        posted = _parse(p.posted_at.isoformat() if p.posted_at else None)
         a = next_action.decide(p, m, None, rec, now, tracking_status=row.get("tracking_status") or "")
+        if m is not None and (row.get("tracking_status") or "new") in _OPEN and not (rec or {}).get("applied_at"):
+            found = posted or _parse(row.get("created_at"))
+            if found and (now - found).days > max_age_days(m):
+                continue
+            entry_level = m.verdict == "weak" and not (m.scam and m.scam.level in ("critical", "high"))
+            if m.track != "floor" and (entry_level or a.kind != "skip"):
+                fits.append((p, m, row))
+            if m.verdict == "weak":
+                continue
         if a.kind == "skip":
             continue
         if a.kind == "follow_up" and a.urgency < 50:          # not due yet
             continue
-        posted = _parse(p.posted_at.isoformat() if p.posted_at else None)
         age_h = (now - posted).total_seconds() / 3600 if posted else None
         cands.append({"type": a.kind, "job": _job_brief(p, m, row), "action": next_action.as_dict(a),
                       "_age": age_h if age_h is not None else 1e9, "_urg": a.urgency})
 
-    for ask in await referrals.pending_asks():
+    fits.sort(key=lambda f: (f[1].verdict == "weak", -f[1].score, f[0].id))
+    contacts = await referrals.contacts_at([p for p, _, _ in fits])
+    asks = await referrals.list_asks()
+    # a saved contact at a company with a new fitting job: one ask per person and company, never someone already asked
+    taken_people = {a["contact_id"] for a in asks if a["status"] != "referred"}
+    open_asks = [a for a in asks if a["status"] in referrals.OPEN_ASKS]
+    warm_jobs = {a["job_id"] for a in open_asks}
+    warm_companies = {referrals.company_key(a["job_company"]) for a in open_asks}
+    for p, m, row in fits:
+        key = referrals.company_key(p.company)
+        who = next((c for c in contacts.get(p.id, []) if c["id"] not in taken_people), None)
+        if who is None or m.verdict == "weak" or p.id in warm_jobs or key in warm_companies:
+            continue
+        taken_people.add(who["id"])
+        warm_jobs.add(p.id)
+        warm_companies.add(key)
+        cands.append({"type": "referral_ask", "job": _job_brief(p, m, row),
+                      "contact": {"id": who["id"], "name": who["name"], "relation": who["relation"],
+                                  "linkedin_url": who["linkedin_url"]},
+                      "ask": None,
+                      "action": {"kind": "referral_first", "label": f"Ask {who['name']} about this job",
+                                 "reason": f"{who['name']} is in your contacts at {who['company']}, and this job there fits you "
+                                           f"({m.score}/100). Ask if they can refer you or say who to talk to.",
+                                 "urgency": 62, "due_at": None},
+                      "_age": 1e9, "_urg": 62})
+    cands = [c for c in cands if not (c["type"] == "referral_first" and c["job"]["id"] in warm_jobs)]
+
+    for ask in filter(referrals.needs_you, asks):
         nudge = ask["status"] == "asked"
         cands.append({"type": "referral_ask",
                       "job": {"id": ask["job_id"], "title": ask["job_title"], "company": ask["job_company"]},
@@ -98,7 +196,7 @@ async def build(now: Optional[datetime] = None, limit: int = MAX_ITEMS) -> dict:
                                             f"with no answer yet — one short, polite nudge ({ask['follow_ups']} of "
                                             f"{referrals.MAX_FOLLOW_UPS} used).") if nudge else
                                            (f"{ask['contact_name']} works at {ask['contact_company'] or ask['job_company']}. "
-                                            f"A referral gets your {ask['job_title']} application read."),
+                                            f"Ask if they can refer you for {ask['job_title']}, or who to talk to."),
                                  "urgency": 58 if nudge else 64, "due_at": None},
                       "_age": 1e9, "_urg": 58 if nudge else 64})
 
@@ -117,6 +215,9 @@ async def build(now: Optional[datetime] = None, limit: int = MAX_ITEMS) -> dict:
 
     records = await storage.list_outcomes()
     totals = {k: sum(1 for c in cands if c["type"] == k) for k in _ORDER}
+    profile = await profile_svc.get_profile()
     fresh_ids = [c["job"]["id"] for c in items if c["type"] == "apply_now"]
     return {"generated_at": now.isoformat(), "items": items, "available": totals, "fresh_apply_ids": fresh_ids,
-            "counters": counters(records, now)}
+            "counters": counters(records, now), "plan": PLAN, "people": _unknown_companies(fits, contacts, profile),
+            "ask_work_types": await _ask_work_types(profile),
+            "watch": (app_state.get("watch.last") or {}).get(storage.active_person() or "")}

@@ -17,7 +17,6 @@ is intercepted and answered with the file.
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any, Awaitable, Callable, Optional
 
 from jobhunterx.config.logging import get_logger
@@ -200,50 +199,99 @@ async def upload_via_chooser(browser_session: Any, click: Callable[[], Awaitable
                 pass
 
 
-# ------------------------------------------------------------------------------------------------- required fields
+# ------------------------------------------------------------------------------------------------- what the form shows
 
-# Every visible field marked required (required / aria-required, or a label ending in "*") that is still empty.
-_EMPTY_REQUIRED_JS = "(() => {" + ROOTS_JS + """
+# Every field a person can see: its label, kind, what it shows now, whether it is required and still empty; and the
+# page's own error messages. Read-only. A hidden native box counts when its styled wrapper or label is visible.
+_READ_FORM_JS = "(() => {" + ROOTS_JS + """
   const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
-  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2; };
-  const labelOf = (el, d) => {
-    let s = [...(el.labels || [])].map((l) => l.innerText).join(' ');
-    const lb = el.getAttribute('aria-labelledby');
-    if (!s && lb && d.getElementById) s = lb.split(/\\s+/).map((i) => (d.getElementById(i) || {}).innerText || '').join(' ');
-    if (!s) s = el.getAttribute('aria-label') || el.placeholder || el.name || '';
-    return norm(s);
+  const shownBox = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(e).visibility !== 'hidden'; };
+  const byIds = (el, d, attr) => (el.getAttribute(attr) || '').split(/\\s+/).filter(Boolean)
+    .map((i) => ((d.getElementById && d.getElementById(i)) || {}).innerText || '').join(' ');
+  const labelOf = (el, d) => norm([...(el.labels || [])].map((l) => l.innerText).join(' ')) || norm(byIds(el, d, 'aria-labelledby'))
+    || norm(el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('name') || '');
+  const PLACEHOLDER = /^(select|choose|search|type|start typing|pick|please|--|…|\\.\\.\\.)/i;
+  // a custom dropdown keeps its choice as text next to an empty search box: read the small area around it
+  const comboText = (el, label) => {
+    let c = el;
+    for (let i = 0; i < 3 && c.parentElement && norm(c.parentElement.innerText).length < 100; i++) c = c.parentElement;
+    const t = norm(norm(c.innerText).replace(label, ''));
+    return PLACEHOLDER.test(t) ? '' : t;
   };
-  const out = [], seenGroups = new Set();
-  for (const d of docs) for (const el of d.querySelectorAll('input, select, textarea')) {
-    if (['hidden', 'submit', 'button', 'image', 'reset'].includes(el.type) || el.disabled) continue;
-    const lab = labelOf(el, d);
-    const req = el.required || el.getAttribute('aria-required') === 'true' || /\\*\\s*$/.test(lab);
-    if (!req) continue;
-    if (el.type === 'file') { if (!(el.files && el.files.length)) out.push((lab || 'file upload') + ' (file)'); continue; }
-    if (el.type === 'radio' || el.type === 'checkbox') {
-      if (el.type === 'radio' && el.name) {
-        if (seenGroups.has(el.name)) continue; seenGroups.add(el.name);
-        const group = d.querySelectorAll('input[type=radio][name="' + el.name.replace(/"/g, '') + '"]');
-        if ([...group].some((g) => g.checked)) continue;
-      } else if (el.checked) continue;
-      out.push(lab || el.name || el.type); continue;
+  const out = [], seenGroups = new Set(), errors = new Set();
+  for (const d of docs) {
+    for (const el of d.querySelectorAll('input, select, textarea, [contenteditable=true], [role=combobox], [role=checkbox], [role=radio], [role=switch]')) {
+      const role = el.getAttribute('role') || '', native = 'value' in el;
+      const kind = ['radio', 'checkbox', 'file'].includes(el.type) ? el.type
+        : ['combobox', 'checkbox', 'radio', 'switch'].includes(role) ? role : (el.type || 'text');
+      if (['hidden', 'submit', 'button', 'image', 'reset'].includes(el.type) && !role) continue;
+      if (kind === 'search' || el.disabled || (!native && el.querySelector('input,select,textarea'))) continue;
+      const box = ['checkbox', 'radio', 'switch'].includes(kind);
+      const seen = shownBox(el) || (box && (shownBox(el.parentElement) || [...(el.labels || [])].some(shownBox)));
+      let label = labelOf(el, d);
+      let req = !!el.required || el.getAttribute('aria-required') === 'true' || /\\*\\s*$/.test(label);
+      let shows = '', empty = false;
+      if (kind === 'file') {
+        empty = !(el.files && el.files.length); shows = empty ? 'no file' : 'file attached: ' + el.files[0].name;
+      } else if (!seen) continue;
+      else if (kind === 'radio') {
+        const wrap = el.closest('[role=radiogroup], fieldset') || el.parentElement;
+        const group = el.type === 'radio' ? (el.name ? [...d.querySelectorAll('input[type=radio]')].filter((r) => r.name === el.name && r.form === el.form) : [el])
+          : [...wrap.querySelectorAll('[role=radio]')];
+        if (seenGroups.has(group[0])) continue; seenGroups.add(group[0]);
+        const on = group.find((r) => r.checked || r.getAttribute('aria-checked') === 'true');
+        const head = wrap.querySelector('legend');
+        const title = norm(head ? head.innerText : '') || norm(byIds(wrap, d, 'aria-labelledby')) || norm(wrap.getAttribute('aria-label') || '');
+        req = req || group.some((r) => r.required) || wrap.getAttribute('aria-required') === 'true' || /\\*\\s*$/.test(title);
+        empty = !on; shows = on ? 'chosen: ' + (labelOf(on, d) || norm(on.innerText)) : 'nothing chosen'; label = title || label;
+      } else if (box) {
+        const on = el.checked || el.getAttribute('aria-checked') === 'true';
+        label = label || norm(el.innerText);
+        empty = !on; shows = on ? 'ticked' : 'not ticked';
+      } else {
+        let v = el.tagName === 'SELECT' ? (el.value && el.selectedOptions[0] ? el.selectedOptions[0].text : '') : native ? el.value : el.innerText;
+        v = norm(v);
+        if (kind === 'combobox' && (!v || !native)) v = comboText(el, label);
+        empty = !v; shows = empty ? 'empty' : kind === 'password' ? 'filled' : v.slice(0, 60);
+      }
+      out.push({ label: (label || el.name || el.id || kind).slice(0, 80), kind, shows: shows.slice(0, 90), required: req, empty,
+                 invalid: el.getAttribute('aria-invalid') === 'true' });
     }
-    if (!vis(el)) continue;
-    if (!norm(el.value)) out.push(lab || el.name || el.id || el.tagName.toLowerCase());
+    for (const e of d.querySelectorAll('[role=alert], .error, .errors, .field-error, .invalid-feedback, [class*=error-message]')) {
+      const t = norm(e.innerText); if (t && t.length < 160 && shownBox(e)) errors.add(t);
+    }
   }
-  return out;
+  return [...out, ...[...errors].slice(0, 6).map((error) => ({ error }))];
 })()"""
 
 
+async def read_form(browser_session: Any) -> tuple[list[dict], list[str]]:
+    """(every field with what it shows now, error messages on the page) — in the page and in every frame."""
+    items = [x for x in await eval_everywhere(browser_session, _READ_FORM_JS) if isinstance(x, dict)]
+    return [x for x in items if "error" not in x], [x["error"] for x in items if "error" in x]
+
+
+# What a person can read on the page, without anything typed or chosen in a field.
+_PAGE_TEXT_JS = "(() => {" + ROOTS_JS + """
+  const FIELD = 'input, textarea, select, script, style, noscript, [contenteditable=true], [role=combobox], [role=textbox]';
+  const parts = []; let size = 0;
+  for (const d of docs) {
+    const walk = document.createTreeWalker(d.body || d, NodeFilter.SHOW_TEXT);
+    while (size < 6000 && walk.nextNode()) {
+      const t = walk.currentNode.nodeValue.replace(/\\s+/g, ' ').trim(), e = walk.currentNode.parentElement;
+      if (!t || !e || e.closest(FIELD) || !e.getClientRects().length) continue;
+      parts.push(t); size += t.length;
+    }
+  }
+  return [parts.join('\\n')];
+})()"""
+
+
+async def page_text(browser_session: Any) -> str:
+    return "\n".join(await eval_everywhere(browser_session, _PAGE_TEXT_JS)).strip()
+
+
 async def empty_required(browser_session: Any) -> list[str]:
-    seen, out = set(), []
-    for label in await eval_everywhere(browser_session, _EMPTY_REQUIRED_JS):
-        key = str(label).lower()
-        if key not in seen:
-            seen.add(key)
-            out.append(str(label)[:80])
-    return out
-
-
-def as_js_call(fn_source: str, payload: dict) -> str:
-    return f"({fn_source})({json.dumps(payload)})"
+    fields, _ = await read_form(browser_session)
+    return list(dict.fromkeys(f["label"] + (" (file)" if f["kind"] == "file" else "")
+                              for f in fields if f["required"] and f["empty"]))

@@ -48,7 +48,7 @@ def test_a_long_cv_keeps_everything_and_renders_quickly(monkeypatch):
 def test_projects_have_room_between_them():
     c = copy.deepcopy(_huge())
     html = render._render("resume.html", doc=c, s={"id": "classic", **render.styles.STYLES["classic"]}, **render.SHRINK_PROFILES[0])
-    assert ".proj-desc" in html and "margin-bottom: 6px" in html and 'class="proj-desc"' in html
+    assert ".proj-desc" in html and "margin-bottom: 8px" in html and 'class="proj-desc"' in html
 
 
 def test_one_job_gives_resume_cv_and_cover_letter_together(client):  # noqa: F811

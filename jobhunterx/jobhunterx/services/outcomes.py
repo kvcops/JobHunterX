@@ -5,15 +5,17 @@ Every application records its channel, how old the posting was when applied, the
 safety-net (large IT-services) job, and whether a person was involved (referral / note to the hiring team). Every
 outcome is an event with a date: a human reply, a screening call, an interview, an offer, a rejection.
 
-The main number is **interviews per 10 targeted applications**. Benchmarks the report derives (not proven rates):
-generic applications get about 3% human responses, tailored ones about 6%; the target for the targeted lane is 10%+
-responses and an interview per 10-15 applications. Below 3% after 40 applications the advice switches from "apply
-more" to diagnosis (docs/research/freshers-getting-shortlisted.md).
+Results are shown next to the one good Indian measurement of cold applying, not next to a target: a field experiment
+(CEGA WPS-245: 16,944 fictitious fresher engineering resumes, 1,412 portal postings, July 2021 - January 2022) in which
+5.5% got any positive answer and 1.7% an interview call. It was a hiring boom, before AI-written applications, so it is
+a rough guide. After about 60 applications without an answer the advice is to review the target, the resume and the
+proof instead of sending more. By luck alone 60 bring no interview about one time in three at that rate, so it is a
+prompt, not a verdict.
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from jobhunterx import storage
@@ -29,8 +31,10 @@ CHANNEL_LABELS = {"own_site": "Company's own site", "referral": "Referral", "hir
 EVENTS = ["reply", "screen", "interview", "offer", "rejected"]
 # tracking statuses that imply an event
 STATUS_EVENT = {"interviewing": "interview", "offer": "offer", "rejected": "rejected"}
-STOP_LOSS_APPS = 40
-STOP_LOSS_RATE = 0.03
+BASE_REPLY_RATE = 0.055          # see the module docstring for the study behind both
+BASE_INTERVIEW_RATE = 0.017
+REVIEW_AFTER = 60                # silent, well-matched applications
+ANSWER_DAYS = 14
 
 
 def _now() -> str:
@@ -71,8 +75,19 @@ def _reached(rec: dict, kinds: tuple[str, ...]) -> bool:
     return any(e["kind"] in kinds for e in rec.get("events", []))
 
 
+def _base_note(applied: int, interviews: int) -> str:
+    if not applied:
+        return ("In the best Indian test so far (2021-22), 1.7% of cold applications led to an interview call. "
+                "Weeks without an answer are normal.")
+    expected = applied * BASE_INTERVIEW_RATE
+    return (f"You: {interviews} interview{'' if interviews == 1 else 's'} from {applied} application{'' if applied == 1 else 's'}. "
+            f"At the 1.7% that cold applications got in the best Indian test (2021-22), {applied} would bring about {expected:.1f}. "
+            + ("Too few to judge yet. " if applied < REVIEW_AFTER else "")
+            + "A rough guide only: that was a hiring boom, and your results can differ either way.")
+
+
 def summarize(records: list[dict]) -> dict:
-    """Per-channel and overall results, plus the stop-loss diagnosis."""
+    """Per-channel and overall results next to the base rate, plus what to review after a long silence."""
     def block(rs: list[dict]) -> dict:
         n = len(rs)
         replies = sum(1 for r in rs if _reached(r, ("reply", "screen", "interview", "offer")))
@@ -94,11 +109,15 @@ def summarize(records: list[dict]) -> dict:
     unlocked = sum(1 for r in records if (r.get("band") in ("direct", "stretch") or r.get("track") == "floor")
                    and _reached(r, ("interview", "offer")))
     diagnosis: list[str] = []
-    if overall["applied"] >= STOP_LOSS_APPS and (overall["response_rate"] or 0) < STOP_LOSS_RATE:
+    # well matched and old enough to have been answered: yesterday's application is not silence
+    long_ago = (datetime.now(timezone.utc) - timedelta(days=ANSWER_DAYS)).isoformat()
+    silent = sum(1 for r in records if not r.get("events") and r.get("band") != "out_of_range" and r.get("track") != "floor"
+                 and (r.get("applied_at") or "") <= long_ago)
+    if silent >= REVIEW_AFTER and (overall["response_rate"] or 0) < BASE_REPLY_RATE:
         stretch = sum(1 for r in records if r.get("band") == "stretch")
         old = [r for r in records if (r.get("age_days_at_apply") or 0) > 3]
-        diagnosis.append(f"Under {int(STOP_LOSS_RATE * 100)}% replies after {overall['applied']} applications — stop adding "
-                         "volume and fix the inputs first.")
+        diagnosis.append(f"{silent} well-matched applications have no answer after {ANSWER_DAYS} days. This can be bad luck, but it is a good moment to review the "
+                         "roles you aim at, your resume and the proof in it before sending more.")
         if stretch > overall["applied"] * 0.4:
             diagnosis.append(f"{stretch} of your applications were stretch roles (2+ years asked). Shift to 0-2 / 1-3 year "
                              "postings and safety-net tests.")
@@ -111,8 +130,8 @@ def summarize(records: list[dict]) -> dict:
                          "cities, skills in the job posts' own words) and add one project that proves the core skill.")
     return {"overall": overall, "by_channel": by_channel, "with_person": human, "direct_only": direct,
             "interviews_from_unlocked_jobs": unlocked, "diagnosis": diagnosis,
-            "targets": {"response_rate": 0.10, "interviews_per_10": 0.7,
-                        "note": "Targets derived from the research report, not proven rates."}}
+            "base_rate": {"reply_rate": BASE_REPLY_RATE, "interview_rate": BASE_INTERVIEW_RATE, "review_after": REVIEW_AFTER,
+                          "silent": silent, "note": _base_note(overall["applied"], overall["interviews"])}}
 
 
 async def record_status(job_id: str, status: str, posting: Optional[JobPosting], match: Optional[MatchAssessment],
