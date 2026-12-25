@@ -1,4 +1,4 @@
-import { html, useState, useEffect } from '../lib/preact.js';
+import { html, useState, useEffect, useLayoutEffect, useRef } from '../lib/preact.js';
 import { useStore, getState } from '../state/store.js';
 import {
   loadDetail, toggleSaved, setTracking, verifyJob, rescoreJob, connectJob, copyText, generateDocument, generateCv, loadDocuments, autoApply, deleteJob, navigate, recordOutcome,
@@ -320,6 +320,19 @@ export function JobDetail({ jobId, onClose }) {
   const wanted = useStore((s) => s.route.tab);            // a link can open a section: #/discover/job/<id>/kit
   const [tab, setTab] = useState(TABS.some((t) => t.key === wanted) ? wanted : 'match');
   const job = entry && entry.job;
+  const bar = useRef();
+  const body = useRef();
+  const jump = useRef(wanted === tab);                    // show the section itself, not the header above it
+  /** Show a tab. Scrolled down in the old one, or opened from a header button: the new one starts at its top. */
+  const openTab = (key, fromHeader) => {
+    jump.current = fromHeader || body.current.getBoundingClientRect().top < bar.current.getBoundingClientRect().bottom - 1;
+    setTab(key);
+  };
+  useLayoutEffect(() => {
+    if (!jump.current || !body.current) return;
+    jump.current = false;
+    body.current.scrollIntoView({ block: 'start' });
+  }, [tab, !!job]);
   if (!entry || (entry.status === 'loading' && !job)) {
     return html`<div class="detail"><div class="detail-top"><div class="row gap"><div class="sk-block sk-ring big"></div>
       <div class="grow"><div class="sk-block" style=${{ width: '30%' }}></div><div class="sk-block" style=${{ width: '60%', height: '22px', marginTop: '10px' }}></div></div></div></div>
@@ -330,7 +343,7 @@ export function JobDetail({ jobId, onClose }) {
   const done = ['applied', 'interviewing', 'offer', 'rejected'].includes(job.tracking_status);
   const skip = !!job.next_action && job.next_action.kind === 'skip';       // not worth an application: nothing pushes you to apply
   const hasResume = !!(job.documents && job.documents.resume);
-  return html`<div class="detail">
+  return html`<div class="detail detail-job scroll">
     <header class="detail-top">
       <div class="detail-tools">
         <button type="button" class="icon-btn detail-x" aria-label="Close" onClick=${onClose}><${Icon} name="x" /></button>
@@ -358,7 +371,7 @@ export function JobDetail({ jobId, onClose }) {
         onChanged=${() => loadDetail(jobId, { silent: true })} />
       <div class="action-bar">
         ${!done && !skip && tab !== 'kit' ? html`<${Button} size="sm" variant=${hasResume ? 'secondary' : 'primary'} icon=${hasResume ? 'check' : 'doc'}
-          onClick=${() => setTab('kit')}>${hasResume ? 'Resume ready' : '1. Tailor my resume'}</${Button}>` : null}
+          onClick=${() => openTab('kit', true)}>${hasResume ? 'Resume ready' : '1. Tailor my resume'}</${Button}>` : null}
         ${apply ? html`<a class=${`btn btn-sm ${!done && !skip && hasResume ? 'btn-primary' : 'btn-secondary'}`} href=${apply} target="_blank" rel="noopener noreferrer"><${Icon} name="external" size=${15} />
           <span>${done || skip ? 'Open posting' : hasResume ? 'Apply on their site' : '2. Apply on their site'}</span></a>` : null}
         ${!done && !skip ? html`<${Button} size="sm" icon="check" busy=${!!pending.track[jobId]} onClick=${() => setTracking(jobId, 'applied')}>I applied</${Button}>` : null}
@@ -374,9 +387,9 @@ export function JobDetail({ jobId, onClose }) {
         Make your resume, CV and cover letter in <b>Application kit</b>, then apply on their site.</${Notice}>` : null}
       ${job.match_stale ? html`<${Notice} tone="warning">Your profile changed since this job was scored.
         <${Button} size="sm" busy=${!!pending.rescore[jobId]} onClick=${() => rescoreJob(jobId)}>Re-score now</${Button}></${Notice}>` : null}
-      <${Tabs} label="Job sections" value=${tab} onChange=${setTab} tabs=${TABS} size="sm" />
     </header>
-    <div class="detail-body scroll" role="tabpanel" key=${tab}>
+    <div class="detail-tabs" ref=${bar}><${Tabs} label="Job sections" value=${tab} onChange=${(key) => openTab(key)} tabs=${TABS} size="sm" /></div>
+    <div class="detail-body" role="tabpanel" key=${tab} ref=${body}>
       ${tab === 'match' ? html`<${MatchTab} job=${job} />` : tab === 'req' ? html`<${RequirementsTab} job=${job} />`
         : tab === 'verify' ? html`<${VerifyTab} job=${job} />` : html`<${DocActions} job=${job} />`}
     </div>

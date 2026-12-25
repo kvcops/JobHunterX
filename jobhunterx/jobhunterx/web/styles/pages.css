@@ -213,6 +213,10 @@
 .detail-company .monogram { border-radius: 7px; font-size: .66rem; }
 .detail-headline { margin: 0; color: var(--text); font-size: .95rem; line-height: 1.6; padding: 14px 16px; border-radius: var(--radius-md); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent); }
 .detail-body { padding: 20px 26px 30px; display: flex; flex-direction: column; gap: 18px; animation: fadeUp .4s var(--ease); }
+/* the job page scrolls as one piece (its header can be taller than the screen); only the tabs stay in view */
+.detail-job > .detail-top { border-bottom: 0; }
+.detail-job > .detail-body { flex: 1 0 auto; scroll-margin-top: 58px; }
+.detail-tabs { position: sticky; top: 0; z-index: 3; flex: none; padding: 8px 26px; background: color-mix(in srgb, var(--card-solid) 62%, var(--bg)); border-bottom: 1px solid var(--line); }
 .action-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .constraints { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .constraint { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: var(--radius-md); background: var(--card-solid); border: 1px solid var(--line); box-shadow: var(--shadow-sm); font-size: .85rem;
