@@ -1,0 +1,23 @@
+# JobHunterX
+
+> JobHunterX is a free, open-source (MIT) desktop app for AI-assisted job search, built first for job seekers in India with 0–3 years of experience. It finds openings on employers' own job boards, checks they are open, explains how well each fits, writes fact-checked resumes and cover letters, and applies with a browser agent the user can watch, stop or take over.
+
+- Platforms: Windows 10/11, macOS 11+ (Apple Silicon), Linux x86-64, or from source (Python 3.11)
+- Price: free; works with free AI plans (Google Gemini, NVIDIA NIM, Groq, Mistral) or with no key (Kilo's free models)
+- Best coverage: Hyderabad, Bengaluru and remote India; tech, data and AI roles
+- Not suited to: jobs outside India, or unattended mass applying
+- Does not guarantee interviews
+
+## Main links
+- [Website and downloads](https://kvcops.github.io/JobHunterX/)
+- [Source code and README](https://github.com/kvcops/JobHunterX)
+- [Releases](https://github.com/kvcops/JobHunterX/releases)
+- [API contract](https://github.com/kvcops/JobHunterX/blob/main/jobhunterx/docs/API.md)
+- [Research: how freshers get shortlisted in India](https://github.com/kvcops/JobHunterX/blob/main/jobhunterx/docs/research/freshers-getting-shortlisted.md)
+
+## Guides
+- [AI job search in India: how to use AI to find a job](https://kvcops.github.io/JobHunterX/guides/ai-job-search-india/): How to use AI for a job search in India: where to look, how to judge a match, what to check before applying, and a free open-source app that does it.
+- [How freshers get shortlisted for jobs in India](https://kvcops.github.io/JobHunterX/guides/fresher-job-search-india/): Why freshers in India get filtered out, which “1–3 years” jobs are worth applying to, how referrals and proof of work help, and how to spot job scams.
+- [How AI auto-apply works, and how to use it safely](https://kvcops.github.io/JobHunterX/guides/ai-auto-apply-jobs/): What an AI agent does when it applies to jobs for you, where it fails, the risks of mass applying, and how to keep control of every application.
+- [How to make an ATS-friendly resume with AI](https://kvcops.github.io/JobHunterX/guides/ats-friendly-resume/): What an applicant tracking system reads, a simple checklist for an ATS-friendly resume, and how to tailor it with AI without inventing anything.
+- [AI job application tools compared: free and open-source options](https://kvcops.github.io/JobHunterX/guides/ai-job-application-tools/): JobHunterX, ApplyPilot, AIHawk, Simplify Copilot and LazyApply compared on price, licence, job sources and who submits. Checked January 2027.

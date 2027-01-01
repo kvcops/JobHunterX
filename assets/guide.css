@@ -1,0 +1,23 @@
+/* Guide pages: plain reading layout on top of style.css */
+.guide{background:var(--bone);color:var(--ink);overflow-x:clip}
+.guide em{font-family:inherit;letter-spacing:0}
+.gnav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px var(--pad);background:var(--bg);color:var(--bone)}
+.gnav nav{display:flex;align-items:center;gap:clamp(12px,2vw,26px);font-size:.95rem}.gnav nav a:not(.btn){text-decoration:none;padding:10px 0}.gnav nav a:hover{text-decoration:underline}
+.g{max-width:46rem;margin:0 auto;padding:clamp(28px,6vw,72px) 20px 80px;font-size:1.08rem;line-height:1.65}
+.crumb,.by{font-size:.9rem;color:#5f5c55}
+.g h1{font-family:var(--fd);font-stretch:86%;font-weight:700;font-size:clamp(2.3rem,6vw,4rem);line-height:1;letter-spacing:-.025em;margin:18px 0 22px;text-wrap:balance}
+.g .lead{font-size:1.28rem;line-height:1.5;margin-bottom:16px}
+.g h2{font-family:var(--fd);font-stretch:86%;font-size:clamp(1.55rem,3vw,2.05rem);line-height:1.1;letter-spacing:-.02em;margin:2.1em 0 .6em}
+.g h3{font-size:1.12rem;margin:1.5em 0 .3em}
+.g table+p{margin-top:1.2em}
+@media (max-width:480px){.gnav nav a[href*=github]{display:none}}
+.g p+p{margin-top:1em}
+.g ul,.g ol{padding-left:1.3em;list-style:disc;display:grid;gap:.5em}.g ol{list-style:decimal}
+.g table{display:block;overflow-x:auto;width:100%;border-collapse:collapse;font-size:.97rem;line-height:1.45}
+.g th,.g td{text-align:left;vertical-align:top;padding:11px 16px 11px 0;border-bottom:1px solid #c8c3b8;min-width:8.5rem}.g th{border-color:var(--ink)}
+.g figure{margin:2.2em 0}.g figure img{height:auto;border-radius:12px;border:1px solid #c8c3b8}.g figcaption{font-size:.9rem;color:#5f5c55;margin-top:8px}
+.g .note{background:var(--bone2);border-radius:12px;padding:16px 18px;margin-top:22px;font-size:1rem}
+.cta{background:var(--bg);color:var(--bone);border-radius:20px;padding:clamp(22px,4vw,38px);margin-top:3.2em}.cta h2{margin:0 0 .3em}.cta .row{margin-top:20px}
+.glist.glist{list-style:none;padding:0;gap:0;margin-top:30px}.glist li{border-top:1px solid #b9b4a9}.glist a{display:block;padding:22px 0;text-decoration:none}.glist h2{margin:0 0 .3em}.glist a:hover h2{text-decoration:underline}
+.guide :focus-visible{outline-color:currentColor}
+.gfoot{background:var(--bg);color:var(--bone);padding:30px var(--pad);display:flex;flex-wrap:wrap;gap:14px 30px;justify-content:space-between;font-size:.92rem}.gfoot nav{display:flex;flex-wrap:wrap;gap:8px 20px}
