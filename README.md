@@ -10,7 +10,7 @@ and applies while you watch. Built first for job seekers in India.**
 [![Latest release](https://img.shields.io/github/v/release/kvcops/JobHunterX?style=flat-square&color=EE6B33&label=release)](https://github.com/kvcops/JobHunterX/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/kvcops/JobHunterX/total?style=flat-square&color=2f9a68)](https://github.com/kvcops/JobHunterX/releases)
 [![Stars](https://img.shields.io/github/stars/kvcops/JobHunterX?style=flat-square&color=f5b301)](https://github.com/kvcops/JobHunterX/stargazers)
-[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE.md)
 ![Windows, macOS, Linux](https://img.shields.io/badge/runs_on-Windows_·_macOS_·_Linux-1f1f24?style=flat-square)
 
 [**⬇️ Download**](#download) · [**⚡ Run from source**](#run-from-source) · [**🌐 Website**](https://kvcops.github.io/JobHunterX/) · [**📸 Screenshots**](docs/TOUR.md) · [**❓ FAQ**](#faq)
@@ -217,4 +217,4 @@ it.
 
 ## License
 
-[MIT](LICENSE). Third-party job data keeps its own terms; the ATS index uses *job-board-aggregator* data under CC BY-NC 4.0.
+[MIT](LICENSE.md). Third-party job data keeps its own terms; the ATS index uses *job-board-aggregator* data under CC BY-NC 4.0.
