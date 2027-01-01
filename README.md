@@ -22,3 +22,5 @@ npm run build
 Built with Three.js, GSAP (ScrollTrigger, SplitText) and Lenis — all bundled into `assets/app.js`, nothing loads from a CDN.
 
 When a guide changes, update its visible date, its `dateModified` and its `lastmod` in `sitemap.xml`.
+
+Do not delete `google993c46ed66d65c48.html`: it keeps the site verified in Google Search Console.
